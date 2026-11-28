@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.2](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.1...v0.2.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/prusa3d/prusa-connect/sdk to v0.1.0-beta.2 ([#11](https://github.com/unstable-studios/spoolbook-connect/issues/11)) ([46a7abf](https://github.com/unstable-studios/spoolbook-connect/commit/46a7abf9abd34c0ea22e96dd64b70a52c481be6c))
+
+
+### Documentation
+
+* update sdk and e2e references to beta.2 ([#16](https://github.com/unstable-studios/spoolbook-connect/issues/16)) ([7fb9afe](https://github.com/unstable-studios/spoolbook-connect/commit/7fb9afef23408c797cf91c98a354d40e748091a4))
+
+
+### Miscellaneous
+
+* **deps:** use the org renovate preset ([#12](https://github.com/unstable-studios/spoolbook-connect/issues/12)) ([8e91745](https://github.com/unstable-studios/spoolbook-connect/commit/8e917458f53eec086579638869a92118d9ac549d))
+
 ## [0.2.1](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.0...v0.2.1) (2026-11-22)
 
 
