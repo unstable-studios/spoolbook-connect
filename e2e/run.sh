@@ -6,7 +6,7 @@
 #
 # Run it in a Go container from the repository root:
 #
-#   git clone --depth 1 --branch v0.1.0-beta.1 https://github.com/prusa3d/prusa-connect.git .core
+#   git clone --depth 1 --branch v0.1.0-beta.2 https://github.com/prusa3d/prusa-connect.git .core
 #   podman run --rm -v "$PWD":/mod:Z -v "$PWD/.core":/core:Z -v gomod:/go/pkg/mod \
 #     docker.io/library/golang:1.27 sh /mod/e2e/run.sh
 #

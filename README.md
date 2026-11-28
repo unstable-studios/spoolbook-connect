@@ -160,9 +160,11 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
 
 ## What's verified, and what isn't
 
-Checked against the SDK and Materials source at Connect `v0.1.0-beta.1`, and
-run end to end (`e2e/run.sh`) against Connect's own demo server with
-Materials installed and a stand-in for spoolbook:
+Checked against the SDK and Materials source at Connect `v0.1.0-beta.2`, and
+run end to end (`e2e/run.sh`, which clones Connect core `v0.1.0-beta.2`)
+against Connect's own demo server with Materials installed and a stand-in for
+spoolbook. The module still declares `0.1.0-beta.1` as its minimum host
+(`module.yaml`); that version isn't run end to end:
 
 - The manifest parses with the SDK's own parser (`manifest.Parse`), and the
   route document with the host's (`routesapi.ParseFragment`); both are tests.
@@ -225,7 +227,7 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
 - `e2e/`: the end-to-end run against Connect's demo.
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by
-its `sdk/v0.1.0-beta.1` tag; no checkout or `replace` is needed.
+its `sdk/v0.1.0-beta.2` tag; no checkout or `replace` is needed.
 
 ## License
 
