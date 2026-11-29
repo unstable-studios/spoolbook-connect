@@ -16,8 +16,6 @@ jobs:
       # The release app's key is only in the environment `release`, which only
       # main can use, so pull requests can't mint a token that pushes tags.
       environment: release
-      # Never fall back to the org PAT, which pull requests could read.
-      require-app: true
     secrets: inherit
 
   # A release carries the module Connect installs: the .tar.gz for
