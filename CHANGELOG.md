@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.2...v0.2.3) (2026-11-29)
+
+
+### CI/CD
+
+* **release:** mint the release token from the release app ([#17](https://github.com/unstable-studios/spoolbook-connect/issues/17)) ([7b39ca7](https://github.com/unstable-studios/spoolbook-connect/commit/7b39ca74b74ac459cf5b2a55420bc2f6b92a103f))
+
 ## [0.2.2](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.1...v0.2.2) (2026-11-28)
 
 
