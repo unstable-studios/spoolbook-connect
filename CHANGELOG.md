@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.3...v0.2.4) (2026-11-29)
+
+
+### CI/CD
+
+* **release:** stop passing require-app ([#19](https://github.com/unstable-studios/spoolbook-connect/issues/19)) ([f073dc5](https://github.com/unstable-studios/spoolbook-connect/commit/f073dc5be875bad54029d410c56a1e3e0b0803ae))
+
 ## [0.2.3](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.2...v0.2.3) (2026-11-29)
 
 
