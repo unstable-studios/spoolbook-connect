@@ -24,6 +24,8 @@ var Types = []string{event.TypeDeviceJobStarted, event.TypeDeviceJobSettled, Typ
 type Handler interface {
 	OnSpool(ctx context.Context, ev bridge.SpoolEvent) error
 	OnTool(ctx context.Context, ev bridge.ToolEvent, at time.Time) error
+	// Resync reads what the stream may have missed, after it lost its place.
+	Resync(ctx context.Context) error
 	OnJobStarted(ctx context.Context, deviceID string, ev bridge.JobStarted) error
 	OnJobSettled(ctx context.Context, deviceID string, ev bridge.JobSettled) error
 }
@@ -65,6 +67,12 @@ func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
 
 	if w.Resync {
 		d.Log.Warn("the event stream lost its place; prints in that gap aren't recorded")
+
+		// the tools are read again, as Materials asks; a failure waits for the
+		// next tool event rather than holding the stream
+		if err := d.Handler.Resync(ctx); err != nil {
+			d.Log.Warn("could not read the tools again after the gap", "error", err)
+		}
 	}
 
 	for _, raw := range w.Events {

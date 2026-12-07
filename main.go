@@ -108,7 +108,7 @@ func run() error {
 	}
 
 	routes := &connect.Routes{
-		Links: b.Links, Outbox: b.Outbox, Jobs: b.Jobs, KV: kv,
+		Links: b.Links, Outbox: b.Outbox, Jobs: b.Jobs, Relinked: b.Relinked, Log: log, KV: kv,
 		Spools: spoolsFor{materials},
 	}
 

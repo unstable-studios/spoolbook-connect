@@ -142,6 +142,7 @@ type Bridge struct {
 	Wake func()
 
 	toolsLogged sync.Map
+	namesLogged sync.Map
 	cache       readCache
 	settler     settler
 	settleMu    sync.Mutex

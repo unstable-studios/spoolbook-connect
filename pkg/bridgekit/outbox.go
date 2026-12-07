@@ -26,8 +26,8 @@ type Sender interface {
 // Entry is one queued write.
 type Entry struct {
 	// Key is where it is kept: one per spool for an amount left and one for
-	// the tool it is on (a newer one replaces it), one per print id for a
-	// print.
+	// the tool it went on (a newer one replaces it), one per spool, printer
+	// and tool for coming off it, one per print id for a print.
 	Key   string           `json:"key"`
 	Spool spoolbook.Spool  `json:"spool"`
 	Body  spoolbook.Update `json:"body"`
@@ -154,12 +154,20 @@ func remainingKey(spool spoolbook.Spool) string {
 
 func printKey(id string) string { return outboxPrefix + "p/" + id }
 
-// toolKey is per spool, like remainingKey: where a spool is wins over where
-// it was.
-func toolKey(spool spoolbook.Spool) string {
+// loadKey is per spool: where a spool went last wins over where it went
+// before.
+func loadKey(spool spoolbook.Spool) string {
 	sum := sha256.Sum256([]byte(spool.String()))
 
 	return outboxPrefix + "t/" + hex.EncodeToString(sum[:16])
+}
+
+// unloadKey is per spool, printer and tool: coming off one tool says nothing
+// about another, so each is kept until it goes.
+func unloadKey(spool spoolbook.Spool, u *spoolbook.Unloaded) string {
+	sum := sha256.Sum256([]byte(spool.String() + "\x00" + u.Printer + "\x00" + strconv.Itoa(u.Tool)))
+
+	return outboxPrefix + "u/" + hex.EncodeToString(sum[:16])
 }
 
 // nextSeq hands out increasing numbers, kept in the store so they keep rising
@@ -209,8 +217,11 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 }
 
 // Tool queues a spool going on a printer's tool (loaded) or off it
-// (unloaded), whichever isn't nil. A newer one for the same spool replaces
-// an older one that hasn't gone yet: spoolbook keeps only where it is now.
+// (unloaded), whichever isn't nil. A spool keeps one queued load, the latest,
+// and one queued unload per printer and tool; they go in the order they were
+// queued, and spoolbook's own checks (a later load wins, an unload clears only
+// its own tool) settle the rest. One older than what is queued under its key
+// (a replayed event) is dropped.
 func (o *Outbox) Tool(ctx context.Context, spool spoolbook.Spool, loaded *spoolbook.Loaded, unloaded *spoolbook.Unloaded) error {
 	if (loaded == nil) == (unloaded == nil) {
 		return errors.New("outbox: a tool change is loaded or unloaded")
@@ -219,21 +230,17 @@ func (o *Outbox) Tool(ctx context.Context, spool spoolbook.Spool, loaded *spoolb
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	seq, err := o.nextSeq(ctx)
-	if err != nil {
-		return err
-	}
-
-	e := Entry{
-		Key: toolKey(spool), Spool: spool, Body: spoolbook.Update{Loaded: loaded, Unloaded: unloaded},
-		Seq: seq, NotBefore: o.now(),
+	e := Entry{Spool: spool, Body: spoolbook.Update{Loaded: loaded, Unloaded: unloaded}, NotBefore: o.now()}
+	at := ""
+	if loaded != nil {
+		e.Key, at = loadKey(spool), loaded.At
+	} else {
+		e.Key, at = unloadKey(spool, unloaded), unloaded.At
 	}
 
 	var older Entry
 	if GetJSON(ctx, o.kv, e.Key, &older) == nil {
-		// the spool went on another tool already: coming off this one says
-		// nothing more (the events of two tools can come in either order)
-		if l := older.Body.Loaded; unloaded != nil && l != nil && (l.Printer != unloaded.Printer || l.Tool != unloaded.Tool) {
+		if stampAfter(older.Body, at) {
 			return nil
 		}
 
@@ -243,7 +250,32 @@ func (o *Outbox) Tool(ctx context.Context, spool spoolbook.Spool, loaded *spoolb
 		}
 	}
 
+	seq, err := o.nextSeq(ctx)
+	if err != nil {
+		return err
+	}
+
+	e.Seq = seq
+
 	return PutJSON(ctx, o.kv, e.Key, e)
+}
+
+// stampAfter says the tool change queued in body is from after at.
+func stampAfter(body spoolbook.Update, at string) bool {
+	var queued string
+	switch {
+	case body.Loaded != nil:
+		queued = body.Loaded.At
+	case body.Unloaded != nil:
+		queued = body.Unloaded.At
+	default:
+		return false
+	}
+
+	q, err1 := time.Parse(time.RFC3339Nano, queued)
+	t, err2 := time.Parse(time.RFC3339Nano, at)
+
+	return err1 == nil && err2 == nil && q.After(t)
 }
 
 // Print queues a print with the amount left after it. It supersedes a queued

@@ -23,9 +23,12 @@ your spoolbook library:
   `materials.tool` event), spoolbook marks it on that printer and tool, with
   the printer's name from Connect. When it comes off, the mark is cleared;
   where the spool is stored stays as it was. The module keeps each tool's
-  last spool, so a swap sends both. A spool linked while it is already on a
-  tool is marked at its next change. A tool without a spoolbook tool number
-  (see Tool numbers) sends nothing.
+  last spool, so a swap sends both. Linking, relinking or unlinking a spool
+  that is on a tool moves the mark to match. After a gap in the event stream
+  the module reads the tools of every printer it has seen a spool on again;
+  a printer it never saw a spool on is marked at its first tool change. A
+  tool without a spoolbook tool number (see Tool numbers), or a printer id
+  over 100 characters, sends nothing (logged once).
 - **A print whose settle never arrives** (a gap in the event stream, or the
   module down past Connect's event buffer) can't hold its spool's updates
   back. The module checks Connect's own record of the printer
@@ -162,9 +165,10 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
   and logged; the rest still goes.
 - A spool's updates go in order: a newer amount left waits behind an older
   print that hasn't gone yet.
-- A spool keeps one queued tool change: the newest. One coming off a tool
-  doesn't replace one already queued going on another, since Materials' events
-  for two tools can arrive in either order.
+- A spool keeps one queued load, the latest, and one queued unload per
+  printer and tool, so coming off one tool never hides coming off another.
+  They go in order; spoolbook keeps the latest load and clears only the tool
+  an unload names. A replayed change older than the one queued is dropped.
 - Requests time out after 30 s, never follow a redirect, and the token never
   appears in a log line or an error.
 

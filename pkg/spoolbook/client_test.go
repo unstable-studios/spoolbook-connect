@@ -107,8 +107,8 @@ func TestSendWritesToolChanges(t *testing.T) {
 	}
 
 	want := []string{
-		`{"loaded":{"printer":"xl","name":"XL","tool":0,"at":"2026-12-06T21:00:00Z"}}`,
-		`{"unloaded":{"printer":"xl","tool":0,"at":"2026-12-06T21:00:00Z"}}`,
+		`{"loaded":{"printer":"xl","name":"XL","tool":0,"at":"2026-12-06T21:00:00.000Z"}}`,
+		`{"unloaded":{"printer":"xl","tool":0,"at":"2026-12-06T21:00:00.000Z"}}`,
 	}
 	if len(bodies) != 2 || bodies[0] != want[0] || bodies[1] != want[1] {
 		t.Errorf("bodies = %q", bodies)

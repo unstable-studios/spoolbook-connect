@@ -33,8 +33,14 @@ type call struct {
 }
 
 type recorder struct {
-	calls []call
-	fail  error
+	calls   []call
+	fail    error
+	resyncs int
+}
+
+func (r *recorder) Resync(context.Context) error {
+	r.resyncs++
+	return errors.New("materials down")
 }
 
 func (r *recorder) OnSpool(_ context.Context, ev bridge.SpoolEvent) error {
@@ -576,5 +582,95 @@ func TestFormKeyRotates(t *testing.T) {
 	again := &Routes{KV: rt.KV, Now: rt.Now}
 	if ok, _ := again.tokenOK(ctx, "user:a", fresh); !ok {
 		t.Error("the key didn't survive a restart")
+	}
+}
+
+func TestDispatcherResyncsAfterAGap(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: quiet}
+
+	// a failed resync doesn't hold the window
+	if err := d.Window(context.Background(), busapi.Window{Cursor: "c1", Resync: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec.resyncs != 1 || cursor(d) != "c1" {
+		t.Errorf("resyncs = %d, cursor %q", rec.resyncs, cursor(d))
+	}
+
+	_ = d.Window(context.Background(), busapi.Window{Cursor: "c2"})
+	if rec.resyncs != 1 {
+		t.Errorf("resynced without a gap")
+	}
+}
+
+func TestDispatcherTakesANullSpool(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: quiet}
+	w := busapi.Window{Events: []json.RawMessage{
+		envelope(t, "1", TypeMaterialsTool, "sink:materials", map[string]any{"device_id": "p1", "tool_id": "0", "spool_id": nil}),
+	}}
+
+	if err := d.Window(context.Background(), w); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rec.calls) != 1 || rec.calls[0].any.(bridge.ToolEvent).SpoolID != nil {
+		t.Errorf("calls = %+v", rec.calls)
+	}
+}
+
+func TestLinkChangesRunRelinked(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+
+	type change struct {
+		id     int64
+		before string
+	}
+
+	var got []change
+	rt.Relinked = func(_ context.Context, id int64, before *bridgekit.Link) error {
+		c := change{id: id}
+		if before != nil {
+			c.before = before.Spool.Spool
+		}
+
+		got = append(got, c)
+
+		return errors.New("spoolbook down")
+	}
+
+	var tok struct{ Token string }
+	_ = json.Unmarshal(do(h, http.MethodGet, "/token", "", "").Body.Bytes(), &tok)
+	q := "?token=" + tok.Token
+
+	for _, step := range []struct {
+		method, body string
+		status       int
+	}{
+		{http.MethodPut, `{"vendor":"prusament","filament":"pla","spool":"a1"}`, 200},
+		{http.MethodPut, `{"vendor":"prusament","filament":"pla","spool":"a2"}`, 200},
+		{http.MethodDelete, ``, 204},
+		{http.MethodDelete, ``, 404},
+	} {
+		ctype := ""
+		if step.body != "" {
+			ctype = "application/json"
+		}
+
+		if w := do(h, step.method, "/links/1"+q, ctype, step.body); w.Code != step.status {
+			t.Fatalf("%s %s = %d %s", step.method, step.body, w.Code, w.Body)
+		}
+	}
+
+	want := []change{{1, ""}, {1, "a1"}, {1, "a2"}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("relinked = %+v", got)
 	}
 }

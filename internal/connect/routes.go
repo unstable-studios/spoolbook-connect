@@ -11,6 +11,7 @@ import (
 	"errors"
 	"html/template"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -39,6 +40,11 @@ type Routes struct {
 	Links  *bridgekit.Links
 	Outbox *bridgekit.Outbox
 	Jobs   func(ctx context.Context) ([]bridge.Job, error)
+	// Relinked runs after a link changed, with the link before (nil for
+	// none), to move what spoolbook marks on a printer. Optional.
+	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
+	// Log is where a failed Relinked goes; slog's default when nil.
+	Log    *slog.Logger
 	Spools SpoolLister
 	// KV keeps the key the page's form tokens are made with.
 	KV bridgekit.KV
@@ -300,10 +306,13 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	link := bridgekit.Link{MaterialsSpool: id, Spool: body}
+	before := rt.linkOf(r.Context(), id)
 	if err := rt.Links.Put(r.Context(), link); err != nil {
 		refuse(w, http.StatusBadRequest, "link", err.Error())
 		return
 	}
+
+	rt.relinked(r.Context(), id, before)
 
 	answer(w, http.StatusOK, link)
 }
@@ -315,13 +324,41 @@ func (rt *Routes) deleteLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	before := rt.linkOf(r.Context(), id)
 	switch err := rt.Links.Delete(r.Context(), id); {
 	case errors.Is(err, bridgekit.ErrNotFound):
 		refuse(w, http.StatusNotFound, "not-linked", "That spool isn't linked.")
 	case err != nil:
 		refuse(w, http.StatusBadGateway, "store", "Can't remove the link. Try again.")
 	default:
+		rt.relinked(r.Context(), id, before)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// linkOf is a Materials spool's link, nil for none or an unreadable one.
+func (rt *Routes) linkOf(ctx context.Context, id int64) *bridgekit.Link {
+	link, err := rt.Links.Get(ctx, id)
+	if err != nil {
+		return nil
+	}
+
+	return &link
+}
+
+// relinked runs Relinked; the link change stands either way.
+func (rt *Routes) relinked(ctx context.Context, id int64, before *bridgekit.Link) {
+	if rt.Relinked == nil {
+		return
+	}
+
+	if err := rt.Relinked(ctx, id, before); err != nil {
+		log := rt.Log
+		if log == nil {
+			log = slog.Default()
+		}
+
+		log.Warn("could not move the spool's printer mark in spoolbook", "spool", id, "error", err)
 	}
 }
 
@@ -499,6 +536,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 	switch r.PostForm.Get("action") {
 	case "link":
 		spool, err := parseSpoolbookRef(r.PostForm.Get("spoolbook"))
+		before := rt.linkOf(r.Context(), id)
 		if err == nil {
 			err = rt.Links.Put(r.Context(), bridgekit.Link{MaterialsSpool: id, Spool: spool})
 		}
@@ -508,12 +546,17 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		rt.relinked(r.Context(), id, before)
+
 		rt.render(w, r, http.StatusOK, "Linked.", "")
 	case "unlink":
+		before := rt.linkOf(r.Context(), id)
 		if err := rt.Links.Delete(r.Context(), id); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 			rt.render(w, r, http.StatusBadGateway, "", "Can't remove the link. Try again.")
 			return
 		}
+
+		rt.relinked(r.Context(), id, before)
 
 		rt.render(w, r, http.StatusOK, "Unlinked.", "")
 	default:

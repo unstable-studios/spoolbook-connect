@@ -76,7 +76,7 @@ type Loaded struct {
 	// Name is what people call the printer, for spoolbook to show.
 	Name string `json:"name,omitempty"`
 	Tool int    `json:"tool"`
-	// At is when, RFC 3339 in UTC.
+	// At is when, RFC 3339 in UTC to the millisecond (Stamp).
 	At string `json:"at"`
 }
 
@@ -91,8 +91,9 @@ type Unloaded struct {
 // MaxPrinterLen is the longest printer id or name spoolbook takes.
 const MaxPrinterLen = 100
 
-// Stamp is a time as Loaded and Unloaded carry it.
-func Stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+// Stamp is a time as Loaded and Unloaded carry it: UTC, to the millisecond,
+// so two changes in one second keep their order.
+func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // Update is the request body. With both fields, Remaining is the amount left
 // and Print is history only. Loaded and Unloaded go on their own.
