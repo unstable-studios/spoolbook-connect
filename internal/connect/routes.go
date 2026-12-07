@@ -101,7 +101,7 @@ func (rt *Routes) keys(ctx context.Context) (formKeys, error) {
 
 	if rt.held == nil {
 		var held formKeys
-		err := getJSON(ctx, rt.KV, formKeysKey, &held)
+		err := bridgekit.GetJSON(ctx, rt.KV, formKeysKey, &held)
 		switch {
 		case errors.Is(err, bridgekit.ErrNotFound):
 		case err != nil:
@@ -179,15 +179,6 @@ func (rt *Routes) tokenOK(ctx context.Context, principal, token string) (bool, e
 	}
 
 	return hmac.Equal([]byte(token), []byte(sign(*prev, principal))), nil
-}
-
-func getJSON(ctx context.Context, kv bridgekit.KV, key string, into any) error {
-	raw, err := kv.Get(ctx, key)
-	if err != nil {
-		return err
-	}
-
-	return json.Unmarshal(raw, into)
 }
 
 // noStore is sent on everything that carries a token or the links.
