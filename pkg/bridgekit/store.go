@@ -16,7 +16,7 @@ import (
 )
 
 // ErrNotFound is a key with no record.
-var ErrNotFound = errors.New("bridge: no record")
+var ErrNotFound = errors.New("bridgekit: no record")
 
 // KV is the module's key/value store (stateapi.Records in Connect).
 type KV interface {

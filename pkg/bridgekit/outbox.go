@@ -58,10 +58,6 @@ const (
 	pauseKey     = "outbox-pause"
 )
 
-// RemainingDelay is how long an amount left waits before it goes. A newer one
-// restarts the wait, so a spool counting down sends once it settles.
-const RemainingDelay = 2 * time.Minute
-
 // A paused queue tries again after PauseBase, doubled each time, at most
 // PauseMax.
 const (

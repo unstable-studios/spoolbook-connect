@@ -44,6 +44,9 @@ func failed(status int, retryAfter time.Duration) error {
 
 var networkDown = &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("connection refused")}
 
+// remainingDelay is a debounce to hand Remaining.
+const remainingDelay = 2 * time.Minute
+
 func newOutbox() (*Outbox, *MemKV, *clock) {
 	kv := NewMemKV()
 	c := newClock()
@@ -148,17 +151,17 @@ func TestFlushWaitsForTheDelay(t *testing.T) {
 
 	o, _, c := newOutbox()
 	ctx := context.Background()
-	_ = o.Remaining(ctx, linkTo("s1"), 500, RemainingDelay)
+	_ = o.Remaining(ctx, linkTo("s1"), 500, remainingDelay)
 
 	send := &fakeSender{}
 	wait, _ := o.Flush(ctx, send)
-	if len(send.sent) != 0 || wait != RemainingDelay {
+	if len(send.sent) != 0 || wait != remainingDelay {
 		t.Fatalf("sent %d, wait %v", len(send.sent), wait)
 	}
 
 	// a newer amount restarts the wait
 	c.advance(time.Minute)
-	_ = o.Remaining(ctx, linkTo("s1"), 490, RemainingDelay)
+	_ = o.Remaining(ctx, linkTo("s1"), 490, remainingDelay)
 	c.advance(time.Minute)
 	_, _ = o.Flush(ctx, send)
 	if len(send.sent) != 0 {

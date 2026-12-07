@@ -109,6 +109,10 @@ const jobPrefix = "job/"
 
 func jobKey(deviceID, jobID string) string { return jobPrefix + deviceID + "/" + jobID }
 
+// RemainingDelay is how long an amount left waits before it goes. A newer one
+// restarts the wait, so a spool counting down sends once it settles.
+const RemainingDelay = 2 * time.Minute
+
 // JobExpiry is how long a print's start is kept without its settle.
 const JobExpiry = 48 * time.Hour
 
@@ -226,7 +230,7 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 		return nil
 	}
 
-	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, bridgekit.RemainingDelay); err != nil {
+	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, RemainingDelay); err != nil {
 		return err
 	}
 
