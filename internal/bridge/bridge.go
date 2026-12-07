@@ -136,13 +136,18 @@ type Bridge struct {
 	// Devices reads Connect's own record of each printer's print. Optional:
 	// without it, an open print is only bounded by its spool and JobExpiry.
 	Devices Devices
+	// Names reads printers' names for spoolbook to show. Optional.
+	Names Names
 	// Wake is poked when something is queued. Optional.
 	Wake func()
 
 	toolsLogged sync.Map
-	cache       readCache
-	settler     settler
-	settleMu    sync.Mutex
+	namesLogged sync.Map
+	// toolMu holds tool events, resyncs and relinks to one at a time.
+	toolMu   sync.Mutex
+	cache    readCache
+	settler  settler
+	settleMu sync.Mutex
 
 	seenMu sync.Mutex
 	seenAt map[int64]seenWeight
@@ -408,14 +413,19 @@ func fileName(display, file string) string {
 		return r
 	}, name)
 
-	// spoolbook counts UTF-16 units, as JavaScript does
+	return clip(name, 200)
+}
+
+// clip keeps the first n UTF-16 units of s: spoolbook counts them, as
+// JavaScript does.
+func clip(s string, n int) string {
 	units := 0
-	for i, r := range name {
+	for i, r := range s {
 		units += max(utf16.RuneLen(r), 1)
-		if units > 200 {
-			return name[:i]
+		if units > n {
+			return s[:i]
 		}
 	}
 
-	return name
+	return s
 }

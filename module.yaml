@@ -4,8 +4,8 @@ version: 0.2.4
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 title: spoolbook
 summary: >-
-  Sends what Materials' spools have left, and the prints that used them, to a
-  spoolbook library.
+  Sends what Materials' spools have left, the prints that used them, and the
+  printer tool each is on, to a spoolbook library.
 codeowner: Unstable Studios
 issue_tracker: https://github.com/unstable-studios/spoolbook-connect/issues
 lifecycle: experimental
@@ -13,6 +13,7 @@ contract_major: 1
 require:
   core: '>=0.1.0-beta.1'
   core-bus.subscribe: '*'
+  core-device.get: '*'
   core-device.jobs: '*'
   core-routes.call: '*'
   core-state.get: '*'
@@ -35,8 +36,9 @@ egress:
       Records spool amounts and prints in the spoolbook library the operator
       names.
     sends: >-
-      The linked spool's id, its amount left, and per print the file name, date,
-      tool and grams. The library token.
+      The linked spool's id, its amount left, per print the file name, date,
+      tool and grams, and the printer's id, name and tool it goes on or comes
+      off. The library token.
 options:
   - key: spoolbook_url
     type: url

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
@@ -17,11 +18,14 @@ import (
 )
 
 // Types is what the module subscribes to.
-var Types = []string{event.TypeDeviceJobStarted, event.TypeDeviceJobSettled, TypeMaterialsSpool}
+var Types = []string{event.TypeDeviceJobStarted, event.TypeDeviceJobSettled, TypeMaterialsSpool, TypeMaterialsTool}
 
 // Handler is what the events go to (bridge.Bridge).
 type Handler interface {
 	OnSpool(ctx context.Context, ev bridge.SpoolEvent) error
+	OnTool(ctx context.Context, ev bridge.ToolEvent, at time.Time) error
+	// Resync reads what the stream may have missed, after it lost its place.
+	Resync(ctx context.Context) error
 	OnJobStarted(ctx context.Context, deviceID string, ev bridge.JobStarted) error
 	OnJobSettled(ctx context.Context, deviceID string, ev bridge.JobSettled) error
 }
@@ -91,6 +95,15 @@ func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
 		delete(d.attempts, key)
 	}
 
+	// after the window's events, which are older: the tools are read again,
+	// as Materials asks. A failure waits for the next tool event rather than
+	// holding the stream.
+	if w.Resync {
+		if err := d.Handler.Resync(ctx); err != nil {
+			d.Log.Warn("could not read the tools again after the gap", "error", err)
+		}
+	}
+
 	if w.Cursor != "" {
 		if err := d.KV.Put(ctx, cursorKey, []byte(w.Cursor)); err != nil {
 			d.Log.Warn("could not keep the event cursor", "error", err)
@@ -127,6 +140,20 @@ func (d *Dispatcher) handle(ctx context.Context, env event.Envelope) error {
 		}
 
 		return d.Handler.OnSpool(ctx, ev)
+
+	case TypeMaterialsTool:
+		var ev bridge.ToolEvent
+		if err := json.Unmarshal(env.Data, &ev); err != nil {
+			d.Log.Warn("unreadable tool event; skipped", "error", err)
+			return nil
+		}
+
+		if ev.DeviceID == "" || ev.ToolID == "" {
+			d.Log.Warn("tool event without a printer or tool; skipped", "id", env.ID)
+			return nil
+		}
+
+		return d.Handler.OnTool(ctx, ev, env.Time)
 
 	case event.TypeDeviceJobStarted:
 		device, err := deviceOf(env)

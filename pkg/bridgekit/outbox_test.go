@@ -508,3 +508,77 @@ func TestCorruptRecordIsMovedAside(t *testing.T) {
 		t.Errorf("still queued: %v", err)
 	}
 }
+
+func TestToolKeepsEveryUnloadAndTheLatestLoad(t *testing.T) {
+	t.Parallel()
+
+	o, _, _ := newOutbox()
+	ctx := context.Background()
+	on := func(tool int, at string) *spoolbook.Loaded {
+		return &spoolbook.Loaded{Printer: "xl", Tool: tool, At: at}
+	}
+	off := func(tool int, at string) *spoolbook.Unloaded {
+		return &spoolbook.Unloaded{Printer: "xl", Tool: tool, At: at}
+	}
+
+	if err := o.Tool(ctx, linkTo("s1"), on(0, "2026-12-06T21:00:00.000Z"), off(0, "2026-12-06T21:00:00.000Z")); err == nil {
+		t.Error("both loaded and unloaded taken")
+	}
+
+	if err := o.Tool(ctx, linkTo("s1"), nil, nil); err == nil {
+		t.Error("neither loaded nor unloaded taken")
+	}
+
+	// while spoolbook holds s1 on tool 0: off 0, on 1, off 1. All three go,
+	// in that order, so tool 0 is cleared too.
+	_ = o.Tool(ctx, linkTo("s1"), nil, off(0, "2026-12-06T21:01:00.000Z"))
+	_ = o.Tool(ctx, linkTo("s1"), on(1, "2026-12-06T21:01:00.000Z"), nil)
+	_ = o.Tool(ctx, linkTo("s1"), nil, off(1, "2026-12-06T21:02:00.000Z"))
+
+	// a replayed, older load doesn't replace the queued one
+	_ = o.Tool(ctx, linkTo("s1"), on(0, "2026-12-06T20:00:00.000Z"), nil)
+
+	send := &fakeSender{}
+	_, _ = o.Flush(ctx, send)
+	if len(send.sent) != 3 ||
+		send.sent[0].Unloaded == nil || send.sent[0].Unloaded.Tool != 0 ||
+		send.sent[1].Loaded == nil || send.sent[1].Loaded.Tool != 1 ||
+		send.sent[2].Unloaded == nil || send.sent[2].Unloaded.Tool != 1 {
+		t.Fatalf("sent %+v", send.sent)
+	}
+
+	// a later load replaces a queued one
+	_ = o.Tool(ctx, linkTo("s1"), on(0, "2026-12-06T22:00:00.000Z"), nil)
+	_ = o.Tool(ctx, linkTo("s1"), on(2, "2026-12-06T22:01:00.000Z"), nil)
+	left, _ := o.Pending(ctx)
+	if len(left) != 1 || left[0].Body.Loaded.Tool != 2 {
+		t.Fatalf("pending %+v", left)
+	}
+}
+
+func TestToolWaitsBehindAMissingSpool(t *testing.T) {
+	t.Parallel()
+
+	o, _, c := newOutbox()
+	ctx := context.Background()
+	_ = o.Tool(ctx, linkTo("s1"), &spoolbook.Loaded{Printer: "xl", Tool: 0, At: "2026-12-06T21:00:00.000Z"}, nil)
+	_, _ = o.Flush(ctx, &fakeSender{answers: []error{failed(404, 0)}})
+	first, _ := o.Pending(ctx)
+
+	// a newer load for the spool keeps its 404 clock
+	c.advance(time.Minute)
+	_ = o.Tool(ctx, linkTo("s1"), &spoolbook.Loaded{Printer: "xl", Tool: 1, At: "2026-12-06T21:01:00.000Z"}, nil)
+	left, _ := o.Pending(ctx)
+	if len(left) != 1 || left[0].MissingSince == nil || !left[0].MissingSince.Equal(*first[0].MissingSince) ||
+		!left[0].NotBefore.Equal(first[0].NotBefore) {
+		t.Fatalf("pending %+v, was %+v", left, first)
+	}
+
+	// an unload queued after it waits behind it
+	_ = o.Tool(ctx, linkTo("s1"), nil, &spoolbook.Unloaded{Printer: "xl", Tool: 1, At: "2026-12-06T21:02:00.000Z"})
+	send := &fakeSender{}
+	_, _ = o.Flush(ctx, send)
+	if len(send.sent) != 0 {
+		t.Fatalf("sent %+v while the spool is held", send.sent)
+	}
+}
