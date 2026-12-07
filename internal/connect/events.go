@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
@@ -17,11 +18,12 @@ import (
 )
 
 // Types is what the module subscribes to.
-var Types = []string{event.TypeDeviceJobStarted, event.TypeDeviceJobSettled, TypeMaterialsSpool}
+var Types = []string{event.TypeDeviceJobStarted, event.TypeDeviceJobSettled, TypeMaterialsSpool, TypeMaterialsTool}
 
 // Handler is what the events go to (bridge.Bridge).
 type Handler interface {
 	OnSpool(ctx context.Context, ev bridge.SpoolEvent) error
+	OnTool(ctx context.Context, ev bridge.ToolEvent, at time.Time) error
 	OnJobStarted(ctx context.Context, deviceID string, ev bridge.JobStarted) error
 	OnJobSettled(ctx context.Context, deviceID string, ev bridge.JobSettled) error
 }
@@ -127,6 +129,20 @@ func (d *Dispatcher) handle(ctx context.Context, env event.Envelope) error {
 		}
 
 		return d.Handler.OnSpool(ctx, ev)
+
+	case TypeMaterialsTool:
+		var ev bridge.ToolEvent
+		if err := json.Unmarshal(env.Data, &ev); err != nil {
+			d.Log.Warn("unreadable tool event; skipped", "error", err)
+			return nil
+		}
+
+		if ev.DeviceID == "" || ev.ToolID == "" {
+			d.Log.Warn("tool event without a printer or tool; skipped", "id", env.ID)
+			return nil
+		}
+
+		return d.Handler.OnTool(ctx, ev, env.Time)
 
 	case event.TypeDeviceJobStarted:
 		device, err := deviceOf(env)

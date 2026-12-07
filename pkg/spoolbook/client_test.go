@@ -84,6 +84,37 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 	}
 }
 
+func TestSendWritesToolChanges(t *testing.T) {
+	t.Parallel()
+
+	var bodies []string
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(raw))
+		_, _ = w.Write([]byte(`{"spool":{},"revision":1,"changed":true}`))
+	})
+
+	at := Stamp(time.Date(2026, 12, 6, 22, 0, 0, 0, time.FixedZone("CET", 3600)))
+	spool := Spool{"prusament", "pla", "s1"}
+
+	if _, err := c.Send(context.Background(), spool, Update{Loaded: &Loaded{Printer: "xl", Name: "XL", Tool: 0, At: at}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.Send(context.Background(), spool, Update{Unloaded: &Unloaded{Printer: "xl", Tool: 0, At: at}}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		`{"loaded":{"printer":"xl","name":"XL","tool":0,"at":"2026-12-06T21:00:00Z"}}`,
+		`{"unloaded":{"printer":"xl","tool":0,"at":"2026-12-06T21:00:00Z"}}`,
+	}
+	if len(bodies) != 2 || bodies[0] != want[0] || bodies[1] != want[1] {
+		t.Errorf("bodies = %q", bodies)
+	}
+}
+
 func TestSendClassifiesFailures(t *testing.T) {
 	t.Parallel()
 

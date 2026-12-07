@@ -95,7 +95,9 @@ func run() error {
 	kv := connect.KV{Records: stateapi.NewClient(conn)}
 	materials := connect.Materials{Caller: routesapi.NewClient(conn)}
 	b := bridge.New(kv, materials, log, time.Now)
-	b.Devices = connect.Devices{Fleet: deviceapi.NewClient(conn)}
+	devices := connect.Devices{Fleet: deviceapi.NewClient(conn)}
+	b.Devices = devices
+	b.Names = devices
 
 	wake := make(chan struct{}, 1)
 	b.Wake = func() {

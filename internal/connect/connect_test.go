@@ -42,6 +42,11 @@ func (r *recorder) OnSpool(_ context.Context, ev bridge.SpoolEvent) error {
 	return r.fail
 }
 
+func (r *recorder) OnTool(_ context.Context, ev bridge.ToolEvent, at time.Time) error {
+	r.calls = append(r.calls, call{at.UTC().Format(time.RFC3339), "tool", ev})
+	return r.fail
+}
+
 func (r *recorder) OnJobStarted(_ context.Context, d string, ev bridge.JobStarted) error {
 	r.calls = append(r.calls, call{d, "started", ev})
 	return r.fail
@@ -81,13 +86,16 @@ func TestDispatcherRoutesEachType(t *testing.T) {
 		envelope(t, "4", TypeMaterialsTool, "sink:materials", map[string]any{}),
 		envelope(t, "5", event.TypeDeviceJobStarted, "dashboard:everyone", event.JobStarted{JobID: "j2"}),
 		json.RawMessage(`not json`),
+		timed(t, envelope(t, "6", TypeMaterialsTool, "sink:materials", map[string]any{
+			"device_id": "p1", "tool_id": "1", "material_uuid": "m", "spool_id": 4,
+		}), time.Date(2026, 12, 6, 21, 0, 0, 0, time.UTC)),
 	}}
 
 	if err := d.Window(context.Background(), w); err != nil {
 		t.Fatal(err)
 	}
 
-	if len(rec.calls) != 3 {
+	if len(rec.calls) != 4 {
 		t.Fatalf("calls = %+v", rec.calls)
 	}
 
@@ -103,9 +111,33 @@ func TestDispatcherRoutesEachType(t *testing.T) {
 		t.Errorf("settled = %+v", c)
 	}
 
+	if c := rec.calls[3]; c.kind != "tool" || c.device != "2026-12-06T21:00:00Z" ||
+		c.any.(bridge.ToolEvent).DeviceID != "p1" || c.any.(bridge.ToolEvent).ToolID != "1" || *c.any.(bridge.ToolEvent).SpoolID != 4 {
+		t.Errorf("tool = %+v", c)
+	}
+
 	if cursor(d) != "c1" {
 		t.Errorf("cursor not kept")
 	}
+}
+
+// timed sets an envelope's time.
+func timed(t *testing.T, raw json.RawMessage, at time.Time) json.RawMessage {
+	t.Helper()
+
+	var env event.Envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatal(err)
+	}
+
+	env.Time = at
+
+	out, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out
 }
 
 func TestDispatcherRetriesThenSkips(t *testing.T) {

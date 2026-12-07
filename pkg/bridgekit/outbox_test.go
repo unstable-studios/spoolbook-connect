@@ -508,3 +508,65 @@ func TestCorruptRecordIsMovedAside(t *testing.T) {
 		t.Errorf("still queued: %v", err)
 	}
 }
+
+func TestToolKeepsOnlyWhereASpoolIsNow(t *testing.T) {
+	t.Parallel()
+
+	o, _, _ := newOutbox()
+	ctx := context.Background()
+	on0 := &spoolbook.Loaded{Printer: "xl", Tool: 0, At: "2026-12-06T21:00:00Z"}
+	on1 := &spoolbook.Loaded{Printer: "xl", Tool: 1, At: "2026-12-06T21:01:00Z"}
+	off0 := &spoolbook.Unloaded{Printer: "xl", Tool: 0, At: "2026-12-06T21:01:00Z"}
+
+	if err := o.Tool(ctx, linkTo("s1"), on0, off0); err == nil {
+		t.Error("both loaded and unloaded taken")
+	}
+
+	if err := o.Tool(ctx, linkTo("s1"), nil, nil); err == nil {
+		t.Error("neither loaded nor unloaded taken")
+	}
+
+	// off the tool it was queued on: the unload replaces the load
+	_ = o.Tool(ctx, linkTo("s1"), on0, nil)
+	_ = o.Tool(ctx, linkTo("s1"), nil, off0)
+	if left, _ := o.Pending(ctx); len(left) != 1 || left[0].Body.Unloaded == nil {
+		t.Fatalf("pending %+v", left)
+	}
+
+	// on tool 1, then off tool 0 (the events crossed): it stays on tool 1
+	_ = o.Tool(ctx, linkTo("s1"), on1, nil)
+	_ = o.Tool(ctx, linkTo("s1"), nil, off0)
+	left, _ := o.Pending(ctx)
+	if len(left) != 1 || left[0].Body.Loaded == nil || left[0].Body.Loaded.Tool != 1 {
+		t.Fatalf("pending %+v", left)
+	}
+
+	// it goes on its own, beside an amount left for the same spool
+	_ = o.Remaining(ctx, linkTo("s1"), 500, 0)
+	send := &fakeSender{}
+	_, _ = o.Flush(ctx, send)
+	if len(send.sent) != 2 || send.sent[0].Loaded == nil || send.sent[0].Remaining != nil || send.sent[1].Remaining == nil {
+		t.Fatalf("sent %+v", send.sent)
+	}
+}
+
+func TestToolKeepsTheMissingClock(t *testing.T) {
+	t.Parallel()
+
+	o, _, c := newOutbox()
+	ctx := context.Background()
+	_ = o.Tool(ctx, linkTo("s1"), &spoolbook.Loaded{Printer: "xl", Tool: 0, At: "2026-12-06T21:00:00Z"}, nil)
+	_, _ = o.Flush(ctx, &fakeSender{answers: []error{failed(404, 0)}})
+	first, _ := o.Pending(ctx)
+
+	c.advance(time.Minute)
+	_ = o.Tool(ctx, linkTo("s1"), nil, &spoolbook.Unloaded{Printer: "xl", Tool: 0, At: "2026-12-06T21:01:00Z"})
+	left, _ := o.Pending(ctx)
+	if len(left) != 1 || left[0].MissingSince == nil || !left[0].MissingSince.Equal(*first[0].MissingSince) {
+		t.Fatalf("pending %+v, was %+v", left, first)
+	}
+
+	if !left[0].NotBefore.Equal(first[0].NotBefore) {
+		t.Errorf("not before %v, was %v", left[0].NotBefore, first[0].NotBefore)
+	}
+}

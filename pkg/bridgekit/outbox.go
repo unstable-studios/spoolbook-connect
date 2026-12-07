@@ -25,8 +25,9 @@ type Sender interface {
 
 // Entry is one queued write.
 type Entry struct {
-	// Key is where it is kept: one per spool for an amount left (a newer one
-	// replaces it), one per print id for a print.
+	// Key is where it is kept: one per spool for an amount left and one for
+	// the tool it is on (a newer one replaces it), one per print id for a
+	// print.
 	Key   string           `json:"key"`
 	Spool spoolbook.Spool  `json:"spool"`
 	Body  spoolbook.Update `json:"body"`
@@ -153,6 +154,14 @@ func remainingKey(spool spoolbook.Spool) string {
 
 func printKey(id string) string { return outboxPrefix + "p/" + id }
 
+// toolKey is per spool, like remainingKey: where a spool is wins over where
+// it was.
+func toolKey(spool spoolbook.Spool) string {
+	sum := sha256.Sum256([]byte(spool.String()))
+
+	return outboxPrefix + "t/" + hex.EncodeToString(sum[:16])
+}
+
 // nextSeq hands out increasing numbers, kept in the store so they keep rising
 // across a restart. Call it with mu held.
 func (o *Outbox) nextSeq(ctx context.Context) (int64, error) {
@@ -194,6 +203,44 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 	if GetJSON(ctx, o.kv, e.Key, &older) == nil && older.MissingSince != nil {
 		e.MissingSince = older.MissingSince
 		e.NotBefore = later(e.NotBefore, older.NotBefore)
+	}
+
+	return PutJSON(ctx, o.kv, e.Key, e)
+}
+
+// Tool queues a spool going on a printer's tool (loaded) or off it
+// (unloaded), whichever isn't nil. A newer one for the same spool replaces
+// an older one that hasn't gone yet: spoolbook keeps only where it is now.
+func (o *Outbox) Tool(ctx context.Context, spool spoolbook.Spool, loaded *spoolbook.Loaded, unloaded *spoolbook.Unloaded) error {
+	if (loaded == nil) == (unloaded == nil) {
+		return errors.New("outbox: a tool change is loaded or unloaded")
+	}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	seq, err := o.nextSeq(ctx)
+	if err != nil {
+		return err
+	}
+
+	e := Entry{
+		Key: toolKey(spool), Spool: spool, Body: spoolbook.Update{Loaded: loaded, Unloaded: unloaded},
+		Seq: seq, NotBefore: o.now(),
+	}
+
+	var older Entry
+	if GetJSON(ctx, o.kv, e.Key, &older) == nil {
+		// the spool went on another tool already: coming off this one says
+		// nothing more (the events of two tools can come in either order)
+		if l := older.Body.Loaded; unloaded != nil && l != nil && (l.Printer != unloaded.Printer || l.Tool != unloaded.Tool) {
+			return nil
+		}
+
+		if older.MissingSince != nil {
+			e.MissingSince = older.MissingSince
+			e.NotBefore = later(e.NotBefore, older.NotBefore)
+		}
 	}
 
 	return PutJSON(ctx, o.kv, e.Key, e)

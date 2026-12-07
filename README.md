@@ -19,6 +19,13 @@ your spoolbook library:
   twice. A print that took nothing measurable, or whose spool was swapped
   mid-print, is recorded with 0 g. A cancelled print records no print; the
   spool's amount left is still sent.
+- **On a printer.** When a linked spool goes on a tool (Materials'
+  `materials.tool` event), spoolbook marks it on that printer and tool, with
+  the printer's name from Connect. When it comes off, the mark is cleared;
+  where the spool is stored stays as it was. The module keeps each tool's
+  last spool, so a swap sends both. A spool linked while it is already on a
+  tool is marked at its next change. A tool without a spoolbook tool number
+  (see Tool numbers) sends nothing.
 - **A print whose settle never arrives** (a gap in the event stream, or the
   module down past Connect's event buffer) can't hold its spool's updates
   back. The module checks Connect's own record of the printer
@@ -155,6 +162,9 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
   and logged; the rest still goes.
 - A spool's updates go in order: a newer amount left waits behind an older
   print that hasn't gone yet.
+- A spool keeps one queued tool change: the newest. One coming off a tool
+  doesn't replace one already queued going on another, since Materials' events
+  for two tools can arrive in either order.
 - Requests time out after 30 s, never follow a redirect, and the token never
   appears in a log line or an error.
 
@@ -170,8 +180,8 @@ spoolbook. The module still declares `0.1.0-beta.1` as its minimum host
   route document with the host's (`routesapi.ParseFragment`); both are tests.
 - `prusa-connect module add` installs it with `-approve` and `-settings`, the
   host starts it, sends the settings, serves its routes, and the module
-  subscribes to `device.job.started`, `device.job.settled` and
-  `materials.spool`.
+  subscribes to `device.job.started`, `device.job.settled`,
+  `materials.spool` and `materials.tool`.
 - `job.*` events name the printer in the envelope's `subject`
   (`device:<id>`), as Materials itself reads it, and `routes.call` to
   Materials' `/printers/tools` and `/spools` works as the module itself and
@@ -210,6 +220,11 @@ Not verified yet:
   a later tool) is sent without a tool number, logged once.
 - **Real spoolbook.** Tested against spoolbook's handler code and a stand-in,
   not yet against spoolbook.unstablestudios.com.
+- **Tool changes.** `materials.tool` and `device.get` (the printer's name)
+  are read as the SDK and Materials' README describe them; neither has run
+  end to end yet. spoolbook takes `loaded` and `unloaded` only from the
+  release that adds `on_printer` (unstable-studios/spoolbook#404); an older
+  one answers 400, and the change is dropped and logged.
 - **Marketplace.** Not published there; Connect's license terms (OCL with
   the NoSaaS addendum) are to be read before listing it.
 

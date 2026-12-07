@@ -1,5 +1,6 @@
 // Package spoolbook is the client for spoolbook's library-token API: one
-// write that records a spool's amount left and its prints.
+// write that records a spool's amount left, its prints, and the printer tool
+// it is on.
 //
 // POST /api/libraries/<library>/spools/<vendor>/<filament>/<spool>
 // with Authorization: Bearer sbk_<id>_<secret>.
@@ -67,11 +68,39 @@ type Print struct {
 	Again bool    `json:"again,omitempty"`
 }
 
+// Loaded says a spool went on a printer's tool: spoolbook sets the spool's
+// on_printer, unless it holds a later one.
+type Loaded struct {
+	// Printer is the bridge's id for the printer.
+	Printer string `json:"printer"`
+	// Name is what people call the printer, for spoolbook to show.
+	Name string `json:"name,omitempty"`
+	Tool int    `json:"tool"`
+	// At is when, RFC 3339 in UTC.
+	At string `json:"at"`
+}
+
+// Unloaded says a spool came off a printer's tool: spoolbook clears the
+// spool's on_printer if it still names that printer and tool.
+type Unloaded struct {
+	Printer string `json:"printer"`
+	Tool    int    `json:"tool"`
+	At      string `json:"at"`
+}
+
+// MaxPrinterLen is the longest printer id or name spoolbook takes.
+const MaxPrinterLen = 100
+
+// Stamp is a time as Loaded and Unloaded carry it.
+func Stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
 // Update is the request body. With both fields, Remaining is the amount left
-// and Print is history only.
+// and Print is history only. Loaded and Unloaded go on their own.
 type Update struct {
-	Remaining *float64 `json:"remaining,omitempty"`
-	Print     *Print   `json:"print,omitempty"`
+	Remaining *float64  `json:"remaining,omitempty"`
+	Print     *Print    `json:"print,omitempty"`
+	Loaded    *Loaded   `json:"loaded,omitempty"`
+	Unloaded  *Unloaded `json:"unloaded,omitempty"`
 }
 
 // Result is what a successful write answers.
