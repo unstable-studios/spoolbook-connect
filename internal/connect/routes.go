@@ -388,7 +388,7 @@ type Status struct {
 	// nothing goes until a send works or the settings change.
 	Paused   *bridgekit.Pause  `json:"paused,omitempty"`
 	Pending  []bridgekit.Entry `json:"pending"`
-	Printing []bridge.Job   `json:"printing"`
+	Printing []bridge.Job      `json:"printing"`
 }
 
 func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
