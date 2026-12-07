@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.5](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.4...v0.2.5) (2026-12-07)
+
+
+### Features
+
+* **bridge:** send loaded and unloaded events for spools on a tool ([#28](https://github.com/unstable-studios/spoolbook-connect/issues/28)) ([34a647f](https://github.com/unstable-studios/spoolbook-connect/commit/34a647fa200695b6be50e94eacc1fa64a155d96f))
+
+
+### Code Refactoring
+
+* **pkg:** move the spoolbook client, links and outbox into a shared package ([#25](https://github.com/unstable-studios/spoolbook-connect/issues/25)) ([474f92b](https://github.com/unstable-studios/spoolbook-connect/commit/474f92bf990527f0b7396d0eb7560b7ce7adab3b))
+
+
+### Miscellaneous
+
+* **deps:** update go module directive to v1.27.4 ([#22](https://github.com/unstable-studios/spoolbook-connect/issues/22)) ([fe569ee](https://github.com/unstable-studios/spoolbook-connect/commit/fe569eedf9cece8a2ccc534dfad512791c5c925e))
+
 ## [0.2.4](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.3...v0.2.4) (2026-11-29)
 
 
