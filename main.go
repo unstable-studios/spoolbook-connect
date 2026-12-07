@@ -29,8 +29,8 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
-	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/internal/connect"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
