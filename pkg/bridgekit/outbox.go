@@ -1,4 +1,4 @@
-package bridge
+package bridgekit
 
 import (
 	"cmp"
@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 // Sender makes one spoolbook write (spoolbook.Client).
@@ -57,6 +57,10 @@ const (
 	seqKey       = "outbox-seq"
 	pauseKey     = "outbox-pause"
 )
+
+// RemainingDelay is how long an amount left waits before it goes. A newer one
+// restarts the wait, so a spool counting down sends once it settles.
+const RemainingDelay = 2 * time.Minute
 
 // A paused queue tries again after PauseBase, doubled each time, at most
 // PauseMax.
@@ -191,12 +195,12 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 
 	// a 404's clock runs on for the spool, not for one update
 	var older Entry
-	if getJSON(ctx, o.kv, e.Key, &older) == nil && older.MissingSince != nil {
+	if GetJSON(ctx, o.kv, e.Key, &older) == nil && older.MissingSince != nil {
 		e.MissingSince = older.MissingSince
 		e.NotBefore = later(e.NotBefore, older.NotBefore)
 	}
 
-	return putJSON(ctx, o.kv, e.Key, e)
+	return PutJSON(ctx, o.kv, e.Key, e)
 }
 
 // Print queues a print with the amount left after it. It supersedes a queued
@@ -217,7 +221,7 @@ func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining flo
 	}
 
 	var older Entry
-	if getJSON(ctx, o.kv, remainingKey(spool), &older) == nil && older.MissingSince != nil {
+	if GetJSON(ctx, o.kv, remainingKey(spool), &older) == nil && older.MissingSince != nil {
 		e.MissingSince = older.MissingSince
 		e.NotBefore = older.NotBefore
 	}
@@ -226,7 +230,7 @@ func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining flo
 		return err
 	}
 
-	return putJSON(ctx, o.kv, e.Key, e)
+	return PutJSON(ctx, o.kv, e.Key, e)
 }
 
 // Pending returns every queued entry, oldest first.
@@ -285,7 +289,7 @@ func (o *Outbox) quarantine(ctx context.Context, key string, raw []byte, cause e
 // Paused returns the pause in force, nil for none.
 func (o *Outbox) Paused(ctx context.Context) (*Pause, error) {
 	var p Pause
-	err := getJSON(ctx, o.kv, pauseKey, &p)
+	err := GetJSON(ctx, o.kv, pauseKey, &p)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -340,7 +344,7 @@ func (o *Outbox) pause(ctx context.Context, held *Pause, failure *spoolbook.Erro
 	o.log.Error("spoolbook refused this module's setup; holding every update",
 		"status", failure.Status, "code", failure.Code, "error", failure.Error(), "until", p.Until.Format(time.RFC3339))
 
-	if err := putJSON(ctx, o.kv, pauseKey, p); err != nil {
+	if err := PutJSON(ctx, o.kv, pauseKey, p); err != nil {
 		o.log.Warn("could not keep the pause", "error", err)
 	}
 
@@ -510,7 +514,7 @@ func (o *Outbox) done(ctx context.Context, e Entry) {
 	defer o.mu.Unlock()
 
 	var held Entry
-	if err := getJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
+	if err := GetJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
 		return
 	}
 
@@ -525,7 +529,7 @@ func (o *Outbox) retry(ctx context.Context, e Entry, wait time.Duration, cause e
 	defer o.mu.Unlock()
 
 	var held Entry
-	if err := getJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
+	if err := GetJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
 		return time.Time{}
 	}
 
@@ -539,7 +543,7 @@ func (o *Outbox) retry(ctx context.Context, e Entry, wait time.Duration, cause e
 			"spool", e.Spool.String(), "attempt", e.Attempts, "in", wait.String(), "error", cause.Error())
 	}
 
-	if err := putJSON(ctx, o.kv, e.Key, e); err != nil {
+	if err := PutJSON(ctx, o.kv, e.Key, e); err != nil {
 		o.log.Warn("could not keep a failed update", "key", e.Key, "error", err)
 	}
 

@@ -29,8 +29,9 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/internal/connect"
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 const name = "spoolbook"
@@ -130,7 +131,7 @@ func run() error {
 			routes.SetHost(client.Host())
 			log.Info("sending to spoolbook", "host", client.Host(), "library", held.Library)
 
-			settings := bridge.SettingsHash(held.SpoolbookURL, held.Library, held.Token)
+			settings := bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token)
 
 			go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
 			go deliver(ctx, b.Outbox, client, settings, wake, log)
@@ -177,7 +178,7 @@ func follow(ctx context.Context, conn *wirerpc.Conn, d *connect.Dispatcher, log 
 
 // deliver sends the outbox when something is queued, and when the next retry
 // is due.
-func deliver(ctx context.Context, outbox *bridge.Outbox, client *spoolbook.Client, settings string, wake <-chan struct{}, log *slog.Logger) {
+func deliver(ctx context.Context, outbox *bridgekit.Outbox, client *spoolbook.Client, settings string, wake <-chan struct{}, log *slog.Logger) {
 	// the store answers once the host marks the module ready, just after
 	// plugin.configure
 	for wait := 100 * time.Millisecond; outbox.Ready(ctx) != nil; wait = min(wait*2, 10*time.Second) {

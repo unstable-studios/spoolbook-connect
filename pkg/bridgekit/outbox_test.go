@@ -1,4 +1,4 @@
-package bridge
+package bridgekit
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 // fakeSender answers from a script, per call, and records what it was sent.

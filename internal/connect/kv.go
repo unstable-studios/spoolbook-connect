@@ -8,16 +8,16 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/stateapi"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 )
 
-// KV is the host's record store as a bridge.KV.
+// KV is the host's record store as a bridgekit.KV.
 type KV struct{ Records stateapi.Records }
 
 func (k KV) Get(ctx context.Context, key string) ([]byte, error) {
 	v, err := k.Records.Get(ctx, stateapi.Key(key))
 	if errors.Is(err, stateapi.ErrNoRecord) {
-		return nil, bridge.ErrNotFound
+		return nil, bridgekit.ErrNotFound
 	}
 
 	return v.Bytes, err
@@ -32,7 +32,7 @@ func (k KV) Put(ctx context.Context, key string, value []byte) error {
 func (k KV) Delete(ctx context.Context, key string) error {
 	err := k.Records.Delete(ctx, stateapi.Key(key))
 	if errors.Is(err, stateapi.ErrNoRecord) {
-		return bridge.ErrNotFound
+		return bridgekit.ErrNotFound
 	}
 
 	return err

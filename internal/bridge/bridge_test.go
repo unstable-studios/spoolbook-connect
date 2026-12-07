@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -64,7 +65,7 @@ func (m *fakeMaterials) Tools(_ context.Context, device string) ([]Tool, error) 
 func (m *fakeMaterials) Spool(_ context.Context, n int64) (MaterialsSpool, error) {
 	s, ok := m.spools[n]
 	if !ok {
-		return MaterialsSpool{}, ErrNotFound
+		return MaterialsSpool{}, bridgekit.ErrNotFound
 	}
 
 	return s, nil
@@ -89,7 +90,7 @@ func settled(b *Bridge, ctx context.Context, device string, ev JobSettled) error
 }
 
 // newBridge is New with a sleep that moves the test clock.
-func newBridge(kv KV, m Materials, c *clock) *Bridge {
+func newBridge(kv bridgekit.KV, m Materials, c *clock) *Bridge {
 	b := New(kv, m, quiet, c.now)
 	b.Sleep = func(_ context.Context, d time.Duration) error {
 		c.advance(d)
@@ -99,16 +100,16 @@ func newBridge(kv KV, m Materials, c *clock) *Bridge {
 	return b
 }
 
-func setup(t *testing.T) (*Bridge, *fakeMaterials, *clock, *MemKV) {
+func setup(t *testing.T) (*Bridge, *fakeMaterials, *clock, *bridgekit.MemKV) {
 	t.Helper()
 
-	kv := NewMemKV()
+	kv := bridgekit.NewMemKV()
 	c := newClock()
 	m := &fakeMaterials{tools: map[string][]Tool{}, spools: map[int64]MaterialsSpool{}}
 	b := newBridge(kv, m, c)
 
 	for n, s := range map[int64]string{1: "s1", 2: "s2"} {
-		if err := b.Links.Put(context.Background(), Link{MaterialsSpool: n, Spool: linkTo(s)}); err != nil {
+		if err := b.Links.Put(context.Background(), bridgekit.Link{MaterialsSpool: n, Spool: linkTo(s)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +117,7 @@ func setup(t *testing.T) (*Bridge, *fakeMaterials, *clock, *MemKV) {
 	return b, m, c, kv
 }
 
-func pending(t *testing.T, b *Bridge) []Entry {
+func pending(t *testing.T, b *Bridge) []bridgekit.Entry {
 	t.Helper()
 
 	entries, err := b.Outbox.Pending(context.Background())
@@ -125,39 +126,6 @@ func pending(t *testing.T, b *Bridge) []Entry {
 	}
 
 	return entries
-}
-
-func TestPrintID(t *testing.T) {
-	t.Parallel()
-
-	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
-	a := PrintID("printer-1", "job-1", at, "0")
-	if len(a) != 64 || !spoolbook.PrintIDFormat.MatchString(a) {
-		t.Fatalf("PrintID = %q, not 64 hex", a)
-	}
-
-	if a != PrintID("printer-1", "job-1", at.In(time.FixedZone("CET", 3600)), "0") {
-		t.Error("not stable across time zones")
-	}
-
-	for _, other := range []string{
-		PrintID("printer-1", "job-1", at, "1"),
-		PrintID("printer-2", "job-1", at, "0"),
-		PrintID("printer-1", "job-2", at, "0"),
-		PrintID("printer-1j", "ob-1", at, "0"),
-		// the printer reused its job id after a reset
-		PrintID("printer-1", "job-1", at.Add(time.Hour), "0"),
-	} {
-		if other == a {
-			t.Errorf("collision: %s", other)
-		}
-	}
-
-	// sha256 of "printer-1", NUL, "job-1", NUL, "2026-11-19T10:00:00Z", NUL,
-	// "0", checked with Python's hashlib
-	if want := "3d32348b017d89267a8b35f9ce66642304f1b4422e3d43af130e6b860fa15221"; a != want {
-		t.Errorf("PrintID = %s, want %s", a, want)
-	}
 }
 
 func TestGrams(t *testing.T) {
@@ -410,7 +378,7 @@ func TestPrints(t *testing.T) {
 				if p := e.Body.Print; p != nil {
 					q.print, q.grams = true, p.Grams
 					q.tool = map[string]string{
-						PrintID("p1", "j1", started, "0"): "0", PrintID("p1", "j1", started, "0.0"): "0.0", PrintID("p1", "j1", started, "0.3"): "0.3",
+						bridgekit.PrintID("p1", "j1", started, "0"): "0", bridgekit.PrintID("p1", "j1", started, "0.0"): "0.0", bridgekit.PrintID("p1", "j1", started, "0.3"): "0.3",
 					}[p.Print]
 					if p.File != "Benchy" || p.Date != ended.Local().Format(time.DateOnly) {
 						t.Errorf("print = %+v", p)
@@ -509,50 +477,6 @@ func TestPrintSupersedesAQueuedAmount(t *testing.T) {
 	e := pending(t, b)
 	if len(e) != 1 || e[0].Body.Print == nil || *e[0].Body.Remaining != 780 {
 		t.Fatalf("queued %+v", e)
-	}
-}
-
-func TestLinks(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	l := NewLinks(NewMemKV())
-
-	bad := []Link{
-		{MaterialsSpool: 0, Spool: linkTo("s1")},
-		{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "v", Filament: "a/b", Spool: "s"}},
-		{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "", Filament: "f", Spool: "s"}},
-	}
-	for _, link := range bad {
-		if err := l.Put(ctx, link); err == nil {
-			t.Errorf("Put(%+v) accepted", link)
-		}
-	}
-
-	_ = l.Put(ctx, Link{MaterialsSpool: 12, Spool: linkTo("a")})
-	_ = l.Put(ctx, Link{MaterialsSpool: 3, Spool: linkTo("b")})
-
-	all, _ := l.List(ctx)
-	if len(all) != 2 {
-		t.Fatalf("List = %+v", all)
-	}
-
-	if err := l.Delete(ctx, 3); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := l.Get(ctx, 3); err != ErrNotFound {
-		t.Errorf("Get after Delete: %v", err)
-	}
-
-	if _, err := ParseSpoolID("12"); err != nil {
-		t.Error(err)
-	}
-
-	for _, s := range []string{"", "0", "-2", "x"} {
-		if _, err := ParseSpoolID(s); err == nil {
-			t.Errorf("ParseSpoolID(%q) accepted", s)
-		}
 	}
 }
 
@@ -669,43 +593,6 @@ func TestSettleWaitsForTheWeightToStop(t *testing.T) {
 				t.Fatalf("queued %+v after %d reads; want %v g after %d", e, m.calls, tc.grams, tc.reads)
 			}
 		})
-	}
-}
-
-func TestNotedRereadsTheLink(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	l := NewLinks(NewMemKV())
-	_ = l.Put(ctx, Link{MaterialsSpool: 1, Spool: linkTo("s1")})
-	_ = l.Put(ctx, Link{MaterialsSpool: 2, Spool: linkTo("s2")})
-
-	// relinked to another spoolbook spool meanwhile: the new link stays fresh
-	_ = l.Put(ctx, Link{MaterialsSpool: 1, Spool: linkTo("other")})
-	if err := l.noted(ctx, 1, linkTo("s1"), 500); err != nil {
-		t.Fatal(err)
-	}
-
-	if got, _ := l.Get(ctx, 1); got.Spool != linkTo("other") || got.Remaining != nil {
-		t.Errorf("link = %+v", got)
-	}
-
-	// unlinked meanwhile: not written back
-	_ = l.Delete(ctx, 2)
-	if err := l.noted(ctx, 2, linkTo("s2"), 500); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := l.Get(ctx, 2); err != ErrNotFound {
-		t.Errorf("an unlinked spool came back: %v", err)
-	}
-
-	if err := l.noted(ctx, 1, linkTo("other"), 400); err != nil {
-		t.Fatal(err)
-	}
-
-	if got, _ := l.Get(ctx, 1); got.Remaining == nil || *got.Remaining != 400 {
-		t.Errorf("link = %+v", got)
 	}
 }
 

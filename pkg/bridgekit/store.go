@@ -1,8 +1,9 @@
-// Package bridge turns Connect Local's events into spoolbook writes: the
-// links between Materials spools and spoolbook spools, what each tool held
-// when a print started, and an outbox that survives restarts. It knows
-// nothing of the SDK: main wires it to Connect through small interfaces.
-package bridge
+// Package bridgekit is what a spoolbook bridge shares whatever it listens to:
+// the key/value store it keeps state in, the links from the outside spool ids
+// to spoolbook spools, the outbox that holds updates until spoolbook takes
+// them, and the fixed print ids that stop a retry counting a print twice. It
+// imports no SDK; an adapter (Prusa Connect, Spoolman) wires it to its source.
+package bridgekit
 
 import (
 	"context"
@@ -26,7 +27,8 @@ type KV interface {
 	List(ctx context.Context, prefix string) ([]string, error)
 }
 
-func getJSON(ctx context.Context, kv KV, key string, into any) error {
+// GetJSON reads the record at key into into.
+func GetJSON(ctx context.Context, kv KV, key string, into any) error {
 	raw, err := kv.Get(ctx, key)
 	if err != nil {
 		return err
@@ -35,7 +37,8 @@ func getJSON(ctx context.Context, kv KV, key string, into any) error {
 	return json.Unmarshal(raw, into)
 }
 
-func putJSON(ctx context.Context, kv KV, key string, v any) error {
+// PutJSON writes v as JSON at key.
+func PutJSON(ctx context.Context, kv KV, key string, v any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return err

@@ -13,6 +13,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/event"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 )
 
 // Types is what the module subscribes to.
@@ -34,7 +35,7 @@ const MaxAttempts = 5
 // so a restart resumes where it stopped.
 type Dispatcher struct {
 	Handler Handler
-	KV      bridge.KV
+	KV      bridgekit.KV
 	Log     *slog.Logger
 
 	attempts map[string]int
@@ -45,7 +46,7 @@ type Dispatcher struct {
 // what was missed.
 func (d *Dispatcher) Cursor(ctx context.Context) (string, error) {
 	raw, err := d.KV.Get(ctx, cursorKey)
-	if errors.Is(err, bridge.ErrNotFound) {
+	if errors.Is(err, bridgekit.ErrNotFound) {
 		return "", nil
 	}
 

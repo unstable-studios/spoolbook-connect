@@ -24,7 +24,8 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 // SpoolLister lists Materials' spools for the person asking.
@@ -35,12 +36,12 @@ type SpoolLister interface {
 // Routes is this module's HTTP surface, mounted by the host under
 // /api/v1/modules/<namespace>/.
 type Routes struct {
-	Links  *bridge.Links
-	Outbox *bridge.Outbox
+	Links  *bridgekit.Links
+	Outbox *bridgekit.Outbox
 	Jobs   func(ctx context.Context) ([]bridge.Job, error)
 	Spools SpoolLister
 	// KV keeps the key the page's form tokens are made with.
-	KV bridge.KV
+	KV bridgekit.KV
 
 	// Now is the clock for the form keys; time.Now when nil.
 	Now func() time.Time
@@ -102,7 +103,7 @@ func (rt *Routes) keys(ctx context.Context) (formKeys, error) {
 		var held formKeys
 		err := getJSON(ctx, rt.KV, formKeysKey, &held)
 		switch {
-		case errors.Is(err, bridge.ErrNotFound):
+		case errors.Is(err, bridgekit.ErrNotFound):
 		case err != nil:
 			return formKeys{}, err
 		default:
@@ -180,7 +181,7 @@ func (rt *Routes) tokenOK(ctx context.Context, principal, token string) (bool, e
 	return hmac.Equal([]byte(token), []byte(sign(*prev, principal))), nil
 }
 
-func getJSON(ctx context.Context, kv bridge.KV, key string, into any) error {
+func getJSON(ctx context.Context, kv bridgekit.KV, key string, into any) error {
 	raw, err := kv.Get(ctx, key)
 	if err != nil {
 		return err
@@ -294,7 +295,7 @@ func (rt *Routes) listLinks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
-	id, err := bridge.ParseSpoolID(r.PathValue("materials_spool"))
+	id, err := bridgekit.ParseSpoolID(r.PathValue("materials_spool"))
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "spool", "Give a Materials spool id.")
 		return
@@ -307,7 +308,7 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	link := bridge.Link{MaterialsSpool: id, Spool: body}
+	link := bridgekit.Link{MaterialsSpool: id, Spool: body}
 	if err := rt.Links.Put(r.Context(), link); err != nil {
 		refuse(w, http.StatusBadRequest, "link", err.Error())
 		return
@@ -317,14 +318,14 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Routes) deleteLink(w http.ResponseWriter, r *http.Request) {
-	id, err := bridge.ParseSpoolID(r.PathValue("materials_spool"))
+	id, err := bridgekit.ParseSpoolID(r.PathValue("materials_spool"))
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "spool", "Give a Materials spool id.")
 		return
 	}
 
 	switch err := rt.Links.Delete(r.Context(), id); {
-	case errors.Is(err, bridge.ErrNotFound):
+	case errors.Is(err, bridgekit.ErrNotFound):
 		refuse(w, http.StatusNotFound, "not-linked", "That spool isn't linked.")
 	case err != nil:
 		refuse(w, http.StatusBadGateway, "store", "Can't remove the link. Try again.")
@@ -394,8 +395,8 @@ type Status struct {
 	Spoolbook string `json:"spoolbook"`
 	// Paused is set while spoolbook refuses the setup (token, role, address):
 	// nothing goes until a send works or the settings change.
-	Paused   *bridge.Pause  `json:"paused,omitempty"`
-	Pending  []bridge.Entry `json:"pending"`
+	Paused   *bridgekit.Pause  `json:"paused,omitempty"`
+	Pending  []bridgekit.Entry `json:"pending"`
 	Printing []bridge.Job   `json:"printing"`
 }
 
@@ -430,7 +431,7 @@ type pageData struct {
 	Host    string
 	Rows    []SpoolRow
 	Pending int
-	Paused  *bridge.Pause
+	Paused  *bridgekit.Pause
 	Token   string
 	Error   string
 	Notice  string
@@ -498,7 +499,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := bridge.ParseSpoolID(r.PostForm.Get("materials_spool"))
+	id, err := bridgekit.ParseSpoolID(r.PostForm.Get("materials_spool"))
 	if err != nil {
 		rt.render(w, r, http.StatusBadRequest, "", "Pick a Materials spool.")
 		return
@@ -508,7 +509,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 	case "link":
 		spool, err := parseSpoolbookRef(r.PostForm.Get("spoolbook"))
 		if err == nil {
-			err = rt.Links.Put(r.Context(), bridge.Link{MaterialsSpool: id, Spool: spool})
+			err = rt.Links.Put(r.Context(), bridgekit.Link{MaterialsSpool: id, Spool: spool})
 		}
 
 		if err != nil {
@@ -518,7 +519,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 
 		rt.render(w, r, http.StatusOK, "Linked.", "")
 	case "unlink":
-		if err := rt.Links.Delete(r.Context(), id); err != nil && !errors.Is(err, bridge.ErrNotFound) {
+		if err := rt.Links.Delete(r.Context(), id); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 			rt.render(w, r, http.StatusBadGateway, "", "Can't remove the link. Try again.")
 			return
 		}

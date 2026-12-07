@@ -1,4 +1,4 @@
-package bridge
+package bridgekit
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 // Link maps one Materials spool to one spoolbook spool.
@@ -26,7 +26,7 @@ const linkPrefix = "link/"
 func linkKey(id int64) string { return linkPrefix + strconv.FormatInt(id, 10) }
 
 // Links keeps links in the store, one record each. The lock keeps a
-// read-then-write (noted) from undoing a Put or Delete made meanwhile.
+// read-then-write (Noted) from undoing a Put or Delete made meanwhile.
 type Links struct {
 	kv KV
 	mu sync.Mutex
@@ -38,7 +38,7 @@ func NewLinks(kv KV) *Links { return &Links{kv: kv} }
 // Get returns the link of a Materials spool, and ErrNotFound for none.
 func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	var link Link
-	err := getJSON(ctx, l.kv, linkKey(id), &link)
+	err := GetJSON(ctx, l.kv, linkKey(id), &link)
 
 	return link, err
 }
@@ -59,12 +59,12 @@ func (l *Links) Put(ctx context.Context, link Link) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return putJSON(ctx, l.kv, linkKey(link.MaterialsSpool), link)
+	return PutJSON(ctx, l.kv, linkKey(link.MaterialsSpool), link)
 }
 
-// noted records what was last queued for a link. It reads the link again, and
+// Noted records what was last queued for a link. It reads the link again, and
 // writes nothing if it was removed or now names another spoolbook spool.
-func (l *Links) noted(ctx context.Context, id int64, target spoolbook.Spool, remaining float64) error {
+func (l *Links) Noted(ctx context.Context, id int64, target spoolbook.Spool, remaining float64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -83,7 +83,7 @@ func (l *Links) noted(ctx context.Context, id int64, target spoolbook.Spool, rem
 
 	link.Remaining = &remaining
 
-	return putJSON(ctx, l.kv, linkKey(id), link)
+	return PutJSON(ctx, l.kv, linkKey(id), link)
 }
 
 // Delete removes a link, and ErrNotFound for none.
@@ -104,7 +104,7 @@ func (l *Links) List(ctx context.Context) ([]Link, error) {
 	links := make([]Link, 0, len(keys))
 	for _, key := range keys {
 		var link Link
-		if err := getJSON(ctx, l.kv, key, &link); err != nil {
+		if err := GetJSON(ctx, l.kv, key, &link); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}

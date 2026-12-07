@@ -1,9 +1,12 @@
+// Package bridge turns Connect Local's events into spoolbook writes: what each
+// tool held when a print started, and settling a print's grams once Materials
+// stops counting. The store, links and outbox it writes through are in
+// pkg/bridgekit. It knows nothing of the SDK: main wires it to Connect through
+// small interfaces.
 package bridge
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +17,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 )
 
 // Tool is one printer tool as Materials answers it (GET /printers/tools).
@@ -104,10 +109,6 @@ const jobPrefix = "job/"
 
 func jobKey(deviceID, jobID string) string { return jobPrefix + deviceID + "/" + jobID }
 
-// RemainingDelay is how long an amount left waits before it goes. A newer one
-// restarts the wait, so a spool counting down sends once it settles.
-const RemainingDelay = 2 * time.Minute
-
 // JobExpiry is how long a print's start is kept without its settle.
 const JobExpiry = 48 * time.Hour
 
@@ -120,9 +121,9 @@ const (
 
 // Bridge handles the events.
 type Bridge struct {
-	KV        KV
-	Links     *Links
-	Outbox    *Outbox
+	KV        bridgekit.KV
+	Links     *bridgekit.Links
+	Outbox    *bridgekit.Outbox
 	Materials Materials
 	Log       *slog.Logger
 	Now       func() time.Time
@@ -170,9 +171,9 @@ func (b *Bridge) seen(spoolID int64) (seenWeight, bool) {
 }
 
 // New wires a bridge over one store.
-func New(kv KV, materials Materials, log *slog.Logger, now func() time.Time) *Bridge {
+func New(kv bridgekit.KV, materials Materials, log *slog.Logger, now func() time.Time) *Bridge {
 	return &Bridge{
-		KV: kv, Links: NewLinks(kv), Outbox: NewOutbox(kv, log, now),
+		KV: kv, Links: bridgekit.NewLinks(kv), Outbox: bridgekit.NewOutbox(kv, log, now),
 		Materials: materials, Log: log, Now: now, Sleep: sleep,
 	}
 }
@@ -208,7 +209,7 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 	b.see(ev.SpoolID, round(max(ev.Remaining, 0)))
 
 	link, err := b.Links.Get(ctx, ev.SpoolID)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, bridgekit.ErrNotFound) {
 		return nil
 	}
 
@@ -225,13 +226,13 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 		return nil
 	}
 
-	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, RemainingDelay); err != nil {
+	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, bridgekit.RemainingDelay); err != nil {
 		return err
 	}
 
 	b.wake()
 
-	return b.Links.noted(ctx, link.MaterialsSpool, link.Spool, remaining)
+	return b.Links.Noted(ctx, link.MaterialsSpool, link.Spool, remaining)
 }
 
 // jobs returns the prints in progress, removing any kept past JobExpiry.
@@ -244,8 +245,8 @@ func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 	jobs := make([]Job, 0, len(keys))
 	for _, key := range keys {
 		var job Job
-		if err := getJSON(ctx, b.KV, key, &job); err != nil {
-			if errors.Is(err, ErrNotFound) {
+		if err := bridgekit.GetJSON(ctx, b.KV, key, &job); err != nil {
+			if errors.Is(err, bridgekit.ErrNotFound) {
 				continue
 			}
 
@@ -298,7 +299,7 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 
 	for _, k := range older {
 		b.Log.Info("a print never settled; forgotten", "key", k)
-		if err := b.KV.Delete(ctx, k); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := b.KV.Delete(ctx, k); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 			return err
 		}
 	}
@@ -313,7 +314,7 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 		}
 	}
 
-	return putJSON(ctx, b.KV, key, job)
+	return bridgekit.PutJSON(ctx, b.KV, key, job)
 }
 
 // used is a spool's amount left now and what the print took off it. A spool
@@ -326,7 +327,7 @@ func (b *Bridge) used(ctx context.Context, start JobTool, now Tool) (remaining, 
 	}
 
 	spool, err := b.Materials.Spool(ctx, start.SpoolID)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, bridgekit.ErrNotFound) {
 		// gone from Materials: keep the amount it started with
 		return round(max(start.Remaining, 0)), 0, nil
 	}
@@ -341,20 +342,6 @@ func (b *Bridge) used(ctx context.Context, start JobTool, now Tool) (remaining, 
 // Grams is what a print took off a spool: the drop in its amount left, never
 // below zero. Both are rounded first, so it matches the amounts spoolbook sees.
 func Grams(start, now float64) float64 { return round(max(round(start)-round(now), 0)) }
-
-// PrintID is the print's id in spoolbook: one per printer, job, start and
-// tool, so a retry or a replay is the same print, and a job id a printer
-// reuses after a reset is not.
-func PrintID(deviceID, jobID string, started time.Time, toolID string) string {
-	stamp := ""
-	if !started.IsZero() {
-		stamp = started.UTC().Format(time.RFC3339Nano)
-	}
-
-	sum := sha256.Sum256([]byte(deviceID + "\x00" + jobID + "\x00" + stamp + "\x00" + toolID))
-
-	return hex.EncodeToString(sum[:])
-}
 
 // ToolNumber is spoolbook's tool number, as PrusaSlicer numbers filaments:
 // "e" or "e.0" is extruder e, and "0.s" is MMU slot s on the one extruder.
