@@ -143,9 +143,11 @@ type Bridge struct {
 
 	toolsLogged sync.Map
 	namesLogged sync.Map
-	cache       readCache
-	settler     settler
-	settleMu    sync.Mutex
+	// toolMu holds tool events, resyncs and relinks to one at a time.
+	toolMu   sync.Mutex
+	cache    readCache
+	settler  settler
+	settleMu sync.Mutex
 
 	seenMu sync.Mutex
 	seenAt map[int64]seenWeight

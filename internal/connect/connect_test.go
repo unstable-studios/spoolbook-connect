@@ -36,10 +36,13 @@ type recorder struct {
 	calls   []call
 	fail    error
 	resyncs int
+	// resyncedAfter is how many events were handled before the last resync
+	resyncedAfter int
 }
 
 func (r *recorder) Resync(context.Context) error {
 	r.resyncs++
+	r.resyncedAfter = len(r.calls)
 	return errors.New("materials down")
 }
 
@@ -591,13 +594,16 @@ func TestDispatcherResyncsAfterAGap(t *testing.T) {
 	rec := &recorder{}
 	d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: quiet}
 
-	// a failed resync doesn't hold the window
-	if err := d.Window(context.Background(), busapi.Window{Cursor: "c1", Resync: true}); err != nil {
+	// after the window's events; a failed resync doesn't hold the window
+	w := busapi.Window{Cursor: "c1", Resync: true, Events: []json.RawMessage{
+		envelope(t, "1", TypeMaterialsSpool, "sink:materials", map[string]any{"spool_id": 4}),
+	}}
+	if err := d.Window(context.Background(), w); err != nil {
 		t.Fatal(err)
 	}
 
-	if rec.resyncs != 1 || cursor(d) != "c1" {
-		t.Errorf("resyncs = %d, cursor %q", rec.resyncs, cursor(d))
+	if rec.resyncs != 1 || cursor(d) != "c1" || len(rec.calls) != 1 || rec.resyncedAfter != 1 {
+		t.Errorf("resyncs = %d after %d events, cursor %q", rec.resyncs, rec.resyncedAfter, cursor(d))
 	}
 
 	_ = d.Window(context.Background(), busapi.Window{Cursor: "c2"})

@@ -67,12 +67,6 @@ func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
 
 	if w.Resync {
 		d.Log.Warn("the event stream lost its place; prints in that gap aren't recorded")
-
-		// the tools are read again, as Materials asks; a failure waits for the
-		// next tool event rather than holding the stream
-		if err := d.Handler.Resync(ctx); err != nil {
-			d.Log.Warn("could not read the tools again after the gap", "error", err)
-		}
 	}
 
 	for _, raw := range w.Events {
@@ -99,6 +93,15 @@ func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
 		}
 
 		delete(d.attempts, key)
+	}
+
+	// after the window's events, which are older: the tools are read again,
+	// as Materials asks. A failure waits for the next tool event rather than
+	// holding the stream.
+	if w.Resync {
+		if err := d.Handler.Resync(ctx); err != nil {
+			d.Log.Warn("could not read the tools again after the gap", "error", err)
+		}
 	}
 
 	if w.Cursor != "" {

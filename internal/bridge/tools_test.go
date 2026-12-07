@@ -310,6 +310,25 @@ func TestResyncComparesWithMaterialsNow(t *testing.T) {
 		}
 	}
 
+	// a printer Materials lists no tools for (one the module may not see):
+	// left alone
+	onTool(t, b, "mk4", "0", id(1), at)
+	if _, err := b.Outbox.Flush(context.Background(), okSender{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Resync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if q := toolQueue(t, b); len(q) != 0 {
+		t.Errorf("queued for a printer Materials doesn't list: %+v", q)
+	}
+
+	if _, err := kv.Get(context.Background(), onKey("mk4", "0")); err != nil {
+		t.Errorf("mk4 tool 0 forgotten: %v", err)
+	}
+
 	// Materials down: an error, nothing lost
 	m.fail = 1
 	if err := b.Resync(context.Background()); err == nil {

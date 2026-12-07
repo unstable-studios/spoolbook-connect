@@ -26,7 +26,9 @@ your spoolbook library:
   last spool, so a swap sends both. Linking, relinking or unlinking a spool
   that is on a tool moves the mark to match. After a gap in the event stream
   the module reads the tools of every printer it has seen a spool on again;
-  a printer it never saw a spool on is marked at its first tool change. A
+  a printer it never saw a spool on, or one Materials lists no tools for
+  (Materials' routes show only the printers the module may see, its events
+  every printer), is caught up at its next tool change. A
   tool without a spoolbook tool number (see Tool numbers), or a printer id
   over 100 characters, sends nothing (logged once).
 - **A print whose settle never arrives** (a gap in the event stream, or the

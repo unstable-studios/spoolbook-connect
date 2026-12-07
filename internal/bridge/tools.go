@@ -36,6 +36,14 @@ func onKey(deviceID, toolID string) string { return onPrefix + deviceID + "/" + 
 // tool's last spool is kept, so the event, which only says what is on the
 // tool now, also says what left it. at is when Connect saw the change.
 func (b *Bridge) OnTool(ctx context.Context, ev ToolEvent, at time.Time) error {
+	b.toolMu.Lock()
+	defer b.toolMu.Unlock()
+
+	return b.onTool(ctx, ev, at)
+}
+
+// onTool is OnTool, with toolMu held.
+func (b *Bridge) onTool(ctx context.Context, ev ToolEvent, at time.Time) error {
 	if ev.DeviceID == "" || ev.ToolID == "" {
 		return errors.New("materials.tool names no printer or tool")
 	}
@@ -204,8 +212,12 @@ func (b *Bridge) onTools(ctx context.Context) (map[string]map[string]int64, erro
 
 // Resync reads the tools again after the event stream lost its place, as
 // Materials asks: each printer this module has seen a spool on is compared
-// with what Materials answers now, as tool events would have.
+// with what Materials answers now, as tool events would have. Run it after
+// the window's own events, so its changes, stamped now, are the newest.
 func (b *Bridge) Resync(ctx context.Context) error {
+	b.toolMu.Lock()
+	defer b.toolMu.Unlock()
+
 	seen, err := b.onTools(ctx)
 	if err != nil {
 		return err
@@ -219,16 +231,22 @@ func (b *Bridge) Resync(ctx context.Context) error {
 			continue
 		}
 
+		// none at all: a printer this module may not see (the events reach
+		// every printer, the routes only those it may see), not an empty one
+		if len(now) == 0 {
+			continue
+		}
+
 		on := map[string]bool{}
 		for _, t := range now {
 			on[t.ToolID] = true
-			errs = append(errs, b.OnTool(ctx, ToolEvent{DeviceID: device, ToolID: t.ToolID, SpoolID: t.SpoolID}, b.Now()))
+			errs = append(errs, b.onTool(ctx, ToolEvent{DeviceID: device, ToolID: t.ToolID, SpoolID: t.SpoolID}, b.Now()))
 		}
 
-		// a tool Materials no longer lists holds nothing
+		// a tool Materials no longer lists on a printer it lists holds nothing
 		for tool := range tools {
 			if !on[tool] {
-				errs = append(errs, b.OnTool(ctx, ToolEvent{DeviceID: device, ToolID: tool}, b.Now()))
+				errs = append(errs, b.onTool(ctx, ToolEvent{DeviceID: device, ToolID: tool}, b.Now()))
 			}
 		}
 	}
@@ -240,6 +258,11 @@ func (b *Bridge) Resync(ctx context.Context) error {
 // the spoolbook spool it was linked to (before, nil for none) comes off the
 // tools it is on, and the one it is linked to now goes on them.
 func (b *Bridge) Relinked(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error {
+	// a tool event between the link change and here would send to one spool
+	// and leave the other: one at a time
+	b.toolMu.Lock()
+	defer b.toolMu.Unlock()
+
 	seen, err := b.onTools(ctx)
 	if err != nil {
 		return err
