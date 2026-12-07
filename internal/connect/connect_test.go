@@ -20,7 +20,8 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -70,7 +71,7 @@ func TestDispatcherRoutesEachType(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{}
-	kv := bridge.NewMemKV()
+	kv := bridgekit.NewMemKV()
 	d := &Dispatcher{Handler: rec, KV: kv, Log: quiet}
 
 	w := busapi.Window{Cursor: "c1", Events: []json.RawMessage{
@@ -111,7 +112,7 @@ func TestDispatcherRetriesThenSkips(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{fail: errors.New("materials down")}
-	d := &Dispatcher{Handler: rec, KV: bridge.NewMemKV(), Log: quiet}
+	d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: quiet}
 	w := busapi.Window{Cursor: "c2", Events: []json.RawMessage{
 		envelope(t, "1", TypeMaterialsSpool, "sink:materials", map[string]any{"spool_id": 4}),
 	}}
@@ -210,7 +211,7 @@ func TestMaterialsSpoolFindsByID(t *testing.T) {
 		t.Fatalf("spool = %+v, %v", s, err)
 	}
 
-	if _, err := m.Spool(context.Background(), 9); !errors.Is(err, bridge.ErrNotFound) {
+	if _, err := m.Spool(context.Background(), 9); !errors.Is(err, bridgekit.ErrNotFound) {
 		t.Errorf("missing spool: %v", err)
 	}
 
@@ -233,7 +234,7 @@ type listSpools []bridge.MaterialsSpool
 func (l listSpools) Spools(context.Context, string) ([]bridge.MaterialsSpool, error) { return l, nil }
 
 func newRoutes() (*Routes, http.Handler) {
-	kv := bridge.NewMemKV()
+	kv := bridgekit.NewMemKV()
 	b := bridge.New(kv, nil, quiet, time.Now)
 	rt := &Routes{
 		Links: b.Links, Outbox: b.Outbox, Jobs: b.Jobs, KV: kv,
@@ -310,7 +311,7 @@ func TestLinkRoutes(t *testing.T) {
 		}
 	}
 
-	var list struct{ Links []bridge.Link }
+	var list struct{ Links []bridgekit.Link }
 	_ = json.Unmarshal(do(h, http.MethodGet, "/links", "", "").Body.Bytes(), &list)
 	if len(list.Links) != 1 || list.Links[0].Spool != (spoolbook.Spool{Vendor: "prusament", Filament: "pla-galaxy-black", Spool: "a1"}) {
 		t.Fatalf("links = %+v", list.Links)
@@ -455,10 +456,10 @@ func TestStatusShowsAPause(t *testing.T) {
 	}
 
 	// nothing left waiting and the wait over: no notice
-	_ = rt.Links.Put(ctx, bridge.Link{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "v", Filament: "f", Spool: "s"}})
+	_ = rt.Links.Put(ctx, bridgekit.Link{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "v", Filament: "f", Spool: "s"}})
 	pending, _ := rt.Outbox.Pending(ctx)
 	_ = rt.KV.Delete(ctx, pending[0].Key)
-	rt.Outbox = bridge.NewOutbox(rt.KV, quiet, func() time.Time { return time.Now().Add(7 * time.Hour) })
+	rt.Outbox = bridgekit.NewOutbox(rt.KV, quiet, func() time.Time { return time.Now().Add(7 * time.Hour) })
 	st = Status{}
 	_ = json.Unmarshal(do(rt.Handler(), http.MethodGet, "/status", "", "").Body.Bytes(), &st)
 	if st.Paused != nil {

@@ -19,11 +19,14 @@ sh e2e/run.sh                    # end to end against Connect's demo; see the he
 
 - `main.go`: SDK glue only (handshake, `plugin.configure`, the event stream,
   routes). Keep logic out of it.
-- `internal/bridge`: events to spoolbook updates, links, the outbox. No SDK
-  imports; tested with `MemKV` and fakes.
+- `internal/bridge`: Connect's events to spoolbook updates, and settling a
+  print's grams (that logic stays here, not shared). No SDK imports; tested
+  with `bridgekit.MemKV` and fakes.
 - `internal/connect`: the SDK adapters (record store, Materials'
   `routes.call`, the event dispatcher, this module's routes and page).
-- `internal/spoolbook`: the token API client.
+- `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,
+  `MemKV`), links, the outbox, `PrintID`. No SDK imports.
+- `pkg/spoolbook`: the token API client. No SDK imports.
 - `module.yaml`, `openapi.json`: checked by tests with the SDK's own parsers.
   `Settings` in `main.go` must match `options` (strict decoding).
 

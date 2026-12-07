@@ -220,10 +220,14 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
 ```
 
 - `main.go`: the SDK glue (handshake, settings, event stream, routes).
-- `internal/bridge`: events to spoolbook updates, the links, the outbox.
+- `internal/bridge`: Connect's events to spoolbook updates, and settling a
+  print's grams.
 - `internal/connect`: the record store, Materials' routes, the event
   dispatcher and this module's routes.
-- `internal/spoolbook`: the HTTP client for spoolbook's token API.
+- `pkg/spoolbook`: the HTTP client for spoolbook's token API.
+- `pkg/bridgekit`: what any spoolbook bridge shares: the store interface, the
+  links, the outbox and the fixed print ids. No SDK imports, so another
+  bridge (Spoolman, OctoPrint) can import it.
 - `e2e/`: the end-to-end run against Connect's demo.
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by

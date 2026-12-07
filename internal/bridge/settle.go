@@ -8,7 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/spoolbook"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 // DeviceJob is a print as Connect's own record holds it (device.jobs).
@@ -216,7 +217,7 @@ func (b *Bridge) reconcile(ctx context.Context, job Job) (bool, error) {
 
 	b.Log.Info("Connect no longer has this print; forgotten", "printer", job.DeviceID, "job", job.JobID)
 
-	if err := b.KV.Delete(ctx, jobKey(job.DeviceID, job.JobID)); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := b.KV.Delete(ctx, jobKey(job.DeviceID, job.JobID)); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 		return false, err
 	}
 
@@ -275,8 +276,8 @@ func (b *Bridge) settles(ctx context.Context) ([]Settle, error) {
 	out := make([]Settle, 0, len(keys))
 	for _, key := range keys {
 		var s Settle
-		if err := getJSON(ctx, b.KV, key, &s); err != nil {
-			if errors.Is(err, ErrNotFound) {
+		if err := bridgekit.GetJSON(ctx, b.KV, key, &s); err != nil {
+			if errors.Is(err, bridgekit.ErrNotFound) {
 				continue
 			}
 
@@ -304,13 +305,13 @@ func (b *Bridge) OnJobSettled(ctx context.Context, deviceID string, ev JobSettle
 
 	if _, err := b.KV.Get(ctx, settleKey(deviceID, ev.JobID)); err == nil {
 		return nil
-	} else if !errors.Is(err, ErrNotFound) {
+	} else if !errors.Is(err, bridgekit.ErrNotFound) {
 		return err
 	}
 
 	var job Job
-	if err := getJSON(ctx, b.KV, key, &job); err != nil {
-		if errors.Is(err, ErrNotFound) {
+	if err := bridgekit.GetJSON(ctx, b.KV, key, &job); err != nil {
+		if errors.Is(err, bridgekit.ErrNotFound) {
 			b.Log.Info("a print settled that started before this module watched; not recorded",
 				"printer", deviceID, "job", ev.JobID)
 
@@ -335,11 +336,11 @@ func (b *Bridge) OnJobSettled(ctx context.Context, deviceID string, ev JobSettle
 	}
 
 	s := Settle{Job: job, Outcome: ev.Outcome, File: file, Ended: ended, Queued: b.Now()}
-	if err := putJSON(ctx, b.KV, settleKey(deviceID, ev.JobID), s); err != nil {
+	if err := bridgekit.PutJSON(ctx, b.KV, settleKey(deviceID, ev.JobID), s); err != nil {
 		return err
 	}
 
-	if err := b.KV.Delete(ctx, key); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := b.KV.Delete(ctx, key); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 		return err
 	}
 
@@ -444,7 +445,7 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 			break
 		}
 
-		wait := min(Backoff(s.Attempts)/3, 5*time.Minute)
+		wait := min(bridgekit.Backoff(s.Attempts)/3, 5*time.Minute)
 		if s.Attempts == 1 || s.Attempts%10 == 0 {
 			b.Log.Warn("could not settle a print; will retry",
 				"printer", s.Job.DeviceID, "job", s.Job.JobID, "attempt", s.Attempts, "error", err)
@@ -453,7 +454,7 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 		b.settleMu.Lock()
 		kept := b.settleKept(ctx, key)
 		if kept {
-			_ = putJSON(ctx, b.KV, key, s)
+			_ = bridgekit.PutJSON(ctx, b.KV, key, s)
 		}
 		b.settleMu.Unlock()
 
@@ -467,7 +468,7 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 	}
 
 	b.settleMu.Lock()
-	if err := b.KV.Delete(ctx, key); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := b.KV.Delete(ctx, key); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 		b.Log.Warn("could not remove a settled print", "key", key, "error", err)
 	}
 	b.settleMu.Unlock()
@@ -492,7 +493,7 @@ func (b *Bridge) recheck(ctx context.Context, job Job) {
 
 		spool, err := b.Materials.Spool(ctx, t.SpoolID)
 		if err != nil {
-			if !errors.Is(err, ErrNotFound) {
+			if !errors.Is(err, bridgekit.ErrNotFound) {
 				b.Log.Warn("could not read a spool after its print", "spool", t.SpoolID, "error", err)
 			}
 
@@ -506,13 +507,13 @@ func (b *Bridge) recheck(ctx context.Context, job Job) {
 }
 
 // linkedTools are the print's tools whose spools are linked.
-func (b *Bridge) linkedTools(ctx context.Context, job Job) ([]JobTool, map[int64]Link, error) {
+func (b *Bridge) linkedTools(ctx context.Context, job Job) ([]JobTool, map[int64]bridgekit.Link, error) {
 	var tools []JobTool
-	links := map[int64]Link{}
+	links := map[int64]bridgekit.Link{}
 
 	for _, t := range job.Tools {
 		link, err := b.Links.Get(ctx, t.SpoolID)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, bridgekit.ErrNotFound) {
 			continue
 		}
 
@@ -548,7 +549,7 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 	}
 
 	type queued struct {
-		link      Link
+		link      bridgekit.Link
 		remaining float64
 		grams     float64
 		tool      string
@@ -570,7 +571,7 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 	for _, q := range out {
 		if record {
 			p := spoolbook.Print{
-				Print: PrintID(s.Job.DeviceID, s.Job.JobID, s.Job.JobStarted, q.tool),
+				Print: bridgekit.PrintID(s.Job.DeviceID, s.Job.JobID, s.Job.JobStarted, q.tool),
 				Tool:  b.toolNumber(q.tool),
 				Date:  s.Ended.Local().Format(time.DateOnly),
 				Grams: q.grams,
@@ -585,7 +586,7 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 			}
 		}
 
-		if err := b.Links.noted(ctx, q.link.MaterialsSpool, q.link.Spool, q.remaining); err != nil {
+		if err := b.Links.Noted(ctx, q.link.MaterialsSpool, q.link.Spool, q.remaining); err != nil {
 			return err
 		}
 	}

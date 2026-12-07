@@ -11,6 +11,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 )
 
 // MaterialsNamespace is the Materials extension's namespace, where its routes
@@ -142,5 +143,5 @@ func (m Materials) Spool(ctx context.Context, id int64) (bridge.MaterialsSpool, 
 		}
 	}
 
-	return bridge.MaterialsSpool{}, bridge.ErrNotFound
+	return bridge.MaterialsSpool{}, bridgekit.ErrNotFound
 }
