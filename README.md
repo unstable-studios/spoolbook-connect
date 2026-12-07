@@ -95,7 +95,7 @@ To install from the Extensions page instead, name the unpacked release under
 Restart Connect if it was running.
 
 Building it yourself: `sh scripts/release.sh` writes `release/` and the
-`.tar.gz` (needs Go 1.26.11 or later).
+`.tar.gz` (needs Go 1.27.4 or later).
 
 ## Set up
 
