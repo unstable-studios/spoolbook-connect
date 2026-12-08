@@ -9,7 +9,18 @@ permissions:
   contents: read
 
 jobs:
+  # Release PRs only change the version and changelog: check those instead of
+  # running full CI. A release PR is one the release app opened from its own
+  # branch in this repo; a branch name alone must not skip CI.
+  release-check:
+    if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'unstable-studios-release[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: unstable-studios/.github/.github/workflows/release-pr-check.yml@main
+
   go:
+    if: github.event_name != 'pull_request' || !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'unstable-studios-release[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -28,3 +39,21 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test -race ./...
+
+  # The check the "CI gate" ruleset requires. It runs on every PR: it passes
+  # when the Go checks passed, or on a release PR when the release check
+  # passed. A skipped or cancelled job counts as a failure unless the other
+  # passed.
+  ci-gate:
+    if: always()
+    needs: [release-check, go]
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "$RELEASE_CHECK" = "success" ] || [ "$GO" = "success" ]; then exit 0; fi
+          echo "::error::CI gate failed: go=$GO release-check=$RELEASE_CHECK"
+          exit 1
+        env:
+          RELEASE_CHECK: ${{ needs.release-check.result }}
+          GO: ${{ needs.go.result }}
