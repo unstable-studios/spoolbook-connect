@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.6](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.5...v0.2.6) (2026-12-08)
+
+
+### CI/CD
+
+* add an always-run ci-gate check ([#29](https://github.com/unstable-studios/spoolbook-connect/issues/29)) ([0d8745f](https://github.com/unstable-studios/spoolbook-connect/commit/0d8745f9e3cc398f7eac2a020d8e396251bfdf5c))
+
 ## [0.2.5](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.4...v0.2.5) (2026-12-07)
 
 
