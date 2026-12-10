@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.6...v0.3.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **bridgekit:** GET /links answers outside_spool where it answered materials_spool.
+* **links:** the /links PUT body takes brand, not vendor.
+
+### Features
+
+* **bridgekit:** name a link's outside spool generically ([#33](https://github.com/unstable-studios/spoolbook-connect/issues/33)) ([3c1b3a1](https://github.com/unstable-studios/spoolbook-connect/commit/3c1b3a188112a3b3f9da97e504beca03a496b624))
+* **links:** say brand, not vendor, for a spool's filament ([#32](https://github.com/unstable-studios/spoolbook-connect/issues/32)) ([4589fd6](https://github.com/unstable-studios/spoolbook-connect/commit/4589fd62befbc8b8ff177360c776c1996249bae3))
+
 ## [0.2.6](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.5...v0.2.6) (2026-12-08)
 
 
