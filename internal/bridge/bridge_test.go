@@ -109,7 +109,7 @@ func setup(t *testing.T) (*Bridge, *fakeMaterials, *clock, *bridgekit.MemKV) {
 	b := newBridge(kv, m, c)
 
 	for n, s := range map[int64]string{1: "s1", 2: "s2"} {
-		if err := b.Links.Put(context.Background(), bridgekit.Link{MaterialsSpool: n, Spool: linkTo(s)}); err != nil {
+		if err := b.Links.Put(context.Background(), bridgekit.Link{OutsideSpool: n, Spool: linkTo(s)}); err != nil {
 			t.Fatal(err)
 		}
 	}

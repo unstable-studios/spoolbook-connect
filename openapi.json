@@ -403,13 +403,13 @@
       "Link": {
         "type": "object",
         "required": [
-          "materials_spool",
+          "outside_spool",
           "brand",
           "filament",
           "spool"
         ],
         "properties": {
-          "materials_spool": {
+          "outside_spool": {
             "type": "integer"
           },
           "brand": {

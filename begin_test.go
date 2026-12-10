@@ -40,7 +40,7 @@ func TestBeginStartsAfterTheConversion(t *testing.T) {
 	why.Store("")
 
 	started := make(chan struct{})
-	go begin(context.Background(), kv, log, bridgekit.NewLinks(kv), bridgekit.NewOutbox(kv, log, time.Now),
+	go begin(context.Background(), kv, log, bridgekit.NewLinks(kv, "Materials spool"), bridgekit.NewOutbox(kv, log, time.Now),
 		func(s string) { why.Store(s) }, func() { close(started) })
 
 	select {
@@ -77,7 +77,7 @@ func TestBeginStopsWithTheModule(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		begin(ctx, kv, log, bridgekit.NewLinks(kv), bridgekit.NewOutbox(kv, log, time.Now),
+		begin(ctx, kv, log, bridgekit.NewLinks(kv, "Materials spool"), bridgekit.NewOutbox(kv, log, time.Now),
 			func(string) {}, func() { t.Error("started") })
 		close(done)
 	}()

@@ -12,8 +12,12 @@ import (
 // A rename is one key a released version stored under another name.
 type rename struct{ from, to string }
 
-// spoolRenames are the keys of a spoolbook spool that were renamed.
-var spoolRenames = []rename{{"vendor", "brand"}}
+// spoolRenames are the keys of a spoolbook spool that were renamed, and
+// linkRenames those of a link beside them.
+var (
+	spoolRenames = []rename{{"vendor", "brand"}}
+	linkRenames  = []rename{{"materials_spool", "outside_spool"}}
+)
 
 // Migrate rewrites the records released versions stored (links and queued
 // writes) to the current key names. Run it once on start, before anything
@@ -82,7 +86,7 @@ func migrateRecord(ctx context.Context, kv KV, key string) (int, error) {
 	switch {
 	case strings.HasPrefix(key, linkPrefix):
 		// the spool's keys sit beside the link's own
-		n += renameKeys(rec, spoolRenames)
+		n += renameKeys(rec, linkRenames) + renameKeys(rec, spoolRenames)
 	case strings.HasPrefix(key, outboxPrefix):
 		if nested, ok := rec["spool"]; ok {
 			var spool map[string]json.RawMessage

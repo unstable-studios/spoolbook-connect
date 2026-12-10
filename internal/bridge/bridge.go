@@ -182,7 +182,7 @@ func (b *Bridge) seen(spoolID int64) (seenWeight, bool) {
 // New wires a bridge over one store.
 func New(kv bridgekit.KV, materials Materials, log *slog.Logger, now func() time.Time) *Bridge {
 	return &Bridge{
-		KV: kv, Links: bridgekit.NewLinks(kv), Outbox: bridgekit.NewOutbox(kv, log, now),
+		KV: kv, Links: bridgekit.NewLinks(kv, "Materials spool"), Outbox: bridgekit.NewOutbox(kv, log, now),
 		Materials: materials, Log: log, Now: now, Sleep: sleep,
 	}
 }
@@ -241,7 +241,7 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 
 	b.wake()
 
-	return b.Links.Noted(ctx, link.MaterialsSpool, link.Spool, remaining)
+	return b.Links.Noted(ctx, link.OutsideSpool, link.Spool, remaining)
 }
 
 // jobs returns the prints in progress, removing any kept past JobExpiry.
