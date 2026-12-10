@@ -146,6 +146,20 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    `GET /status` shows the updates waiting to go, each with its last error,
    and the prints in progress.
 
+## Upgrading and downgrading
+
+On every start the module rewrites the links and queued updates an older
+release stored (`vendor` became `brand`). Nothing is lost and nothing needs
+doing. While it can't (the store is down), nothing is sent and `GET /status`
+says why in `converting`.
+
+Rolling back to 0.2.x after that loses data. Those releases can't read the
+rewritten records: they drop every queued update, and the first weight change
+on a link writes it back without its spool, which unlinks it. After going back
+to a newer release, link the spools again (`PUT /links/{id}`); a link or
+queued update without a spoolbook spool is treated as none and moved aside
+under `bad/`.
+
 ## Delivery
 
 - Retries with backoff (30 s doubling to 1 h) on 5xx, 409 (a conflict, or a

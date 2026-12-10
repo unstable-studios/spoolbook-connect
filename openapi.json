@@ -223,6 +223,10 @@
                       },
                       "description": "Each print in progress, with each tool's spool at its start."
                     },
+                    "converting": {
+                      "type": "string",
+                      "description": "Why the stored links and queue can't be converted yet, while nothing goes. Absent otherwise."
+                    },
                     "paused": {
                       "type": "object",
                       "description": "While spoolbook refuses the setup (token, role, address): why, and until when nothing goes."

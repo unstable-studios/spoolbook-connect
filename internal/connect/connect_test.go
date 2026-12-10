@@ -680,3 +680,31 @@ func TestLinkChangesRunRelinked(t *testing.T) {
 		t.Errorf("relinked = %+v", got)
 	}
 }
+
+func TestPutLinkAsksForBrandOfABodyFromBeforeTheRename(t *testing.T) {
+	t.Parallel()
+
+	_, h := newRoutes()
+	var tok struct{ Token string }
+
+	_ = json.Unmarshal(do(h, http.MethodGet, "/token", "", "").Body.Bytes(), &tok)
+
+	w := do(h, http.MethodPut, "/links/1?token="+tok.Token, "application/json", `{"vendor":"prusament","filament":"pla","spool":"a1"}`)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "Send brand, filament and spool.") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestStatusSaysWhyItIsConverting(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	rt.SetConverting("store down")
+
+	var st Status
+	_ = json.Unmarshal(do(h, http.MethodGet, "/status", "", "").Body.Bytes(), &st)
+
+	if st.Converting != "store down" {
+		t.Errorf("status = %+v", st)
+	}
+}

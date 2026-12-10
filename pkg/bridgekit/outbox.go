@@ -339,10 +339,10 @@ func (o *Outbox) pending(ctx context.Context) ([]Entry, error) {
 			continue
 		}
 
-		// written by an older version since Migrate ran: kept for the next
-		// start to convert, not sent and not dropped
-		if e.Spool.Validate() != nil {
-			o.log.Warn("queued update is in an older format; kept until the module restarts", "key", key)
+		// no spool to send to (an older release's rewrite of a converted
+		// update): moved aside like an unreadable one
+		if err := e.Spool.Validate(); err != nil {
+			o.quarantine(ctx, key, raw, err)
 			continue
 		}
 

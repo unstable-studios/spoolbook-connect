@@ -39,8 +39,10 @@ func NewLinks(kv KV) *Links { return &Links{kv: kv} }
 func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	var link Link
 	err := GetJSON(ctx, l.kv, linkKey(id), &link)
+	// a link without a usable spool (an older release's rewrite of a converted
+	// link) is no link: it is replaced when the spool is linked again
 	if err == nil && link.Spool.Validate() != nil {
-		return Link{}, ErrOlderFormat
+		return Link{}, ErrNotFound
 	}
 
 	return link, err
@@ -115,7 +117,7 @@ func (l *Links) List(ctx context.Context) ([]Link, error) {
 			return nil, fmt.Errorf("read %s: %w", key, err)
 		}
 
-		// written by an older version since Migrate ran: the next start converts it
+		// see Get
 		if link.Spool.Validate() != nil {
 			continue
 		}

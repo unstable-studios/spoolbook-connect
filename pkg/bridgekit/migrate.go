@@ -9,11 +9,6 @@ import (
 	"strings"
 )
 
-// ErrOlderFormat is a stored record an older version wrote after Migrate ran
-// (a downgrade, then an upgrade): it is left as it is, and the next Migrate
-// converts it.
-var ErrOlderFormat = errors.New("bridgekit: record is in an older format; restart the module to convert it")
-
 // A rename is one key a released version stored under another name.
 type rename struct{ from, to string }
 
