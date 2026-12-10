@@ -137,7 +137,7 @@ func run() error {
 
 			go func() {
 				// nothing reads the links or the queue before they are converted
-				if !convert(ctx, kv, log) {
+				if !convert(ctx, kv, log, b.Links, b.Outbox) {
 					return
 				}
 
@@ -158,9 +158,9 @@ func run() error {
 // convert rewrites the records an older version stored, once the store
 // answers (the host marks the module ready just after plugin.configure). It
 // tries again until it works, and says false if the module stops first.
-func convert(ctx context.Context, kv bridgekit.KV, log *slog.Logger) bool {
+func convert(ctx context.Context, kv bridgekit.KV, log *slog.Logger, links *bridgekit.Links, outbox *bridgekit.Outbox) bool {
 	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
-		err := bridgekit.Migrate(ctx, kv, log)
+		err := bridgekit.Migrate(ctx, kv, log, links, outbox)
 		if err == nil {
 			return true
 		}

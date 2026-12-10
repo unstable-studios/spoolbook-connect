@@ -40,7 +40,7 @@ func TestMigrateStoredRecordsStillLoad(t *testing.T) {
 	kv := NewMemKV()
 	key := seedOld(t, kv)
 
-	if err := Migrate(ctx, kv, quiet); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -80,7 +80,7 @@ func TestMigrateTwice(t *testing.T) {
 	kv := NewMemKV()
 	key := seedOld(t, kv)
 
-	if err := Migrate(ctx, kv, quiet); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,7 +90,7 @@ func TestMigrateTwice(t *testing.T) {
 		first[k] = string(raw)
 	}
 
-	if err := Migrate(ctx, kv, quiet); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -123,7 +123,7 @@ func TestMigrateResumesAfterACrash(t *testing.T) {
 	mem := NewMemKV()
 	key := seedOld(t, mem)
 
-	if err := Migrate(ctx, &failingKV{KV: mem, failAt: 2}, quiet); err == nil {
+	if err := Migrate(ctx, &failingKV{KV: mem, failAt: 2}, quiet, NewLinks(mem), NewOutbox(mem, quiet, newClock().now)); err == nil {
 		t.Fatal("the failed write went unreported")
 	}
 
@@ -132,7 +132,7 @@ func TestMigrateResumesAfterACrash(t *testing.T) {
 		t.Fatalf("the failed record changed: %s", raw)
 	}
 
-	if err := Migrate(ctx, mem, quiet); err != nil {
+	if err := Migrate(ctx, mem, quiet, NewLinks(mem), NewOutbox(mem, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestMigrateKeepsARecordAnOlderVersionWroteLater(t *testing.T) {
 	kv := NewMemKV()
 	key := seedOld(t, kv)
 
-	if err := Migrate(ctx, kv, quiet); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,7 +178,7 @@ func TestMigrateKeepsARecordAnOlderVersionWroteLater(t *testing.T) {
 		t.Fatalf("the later record is gone or changed: %s, %v", raw, err)
 	}
 
-	if err := Migrate(ctx, kv, quiet); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -201,7 +201,7 @@ func TestMigrateLeavesOtherRecords(t *testing.T) {
 	_ = kv.Put(ctx, pauseKey, []byte(`{"status":401}`))
 	_ = kv.Put(ctx, linkKey(5), []byte(`not json`))
 
-	if err := Migrate(ctx, kv, quiet); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 

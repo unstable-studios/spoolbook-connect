@@ -26,7 +26,7 @@ var spoolRenames = []rename{{"vendor", "brand"}}
 // old format, so it is safe to run twice, and a crash part way leaves each
 // record whole, either old or new, for the next run. A record that can't be
 // read is left for its reader to deal with. It answers the first store error.
-func Migrate(ctx context.Context, kv KV, log *slog.Logger) error {
+func Migrate(ctx context.Context, kv KV, log *slog.Logger, links *Links, outbox *Outbox) error {
 	var first error
 
 	for _, prefix := range []string{linkPrefix, outboxPrefix} {
@@ -36,7 +36,16 @@ func Migrate(ctx context.Context, kv KV, log *slog.Logger) error {
 		}
 
 		for _, key := range keys {
+			// each record is read and written under the lock its writers take,
+			// so a link removed or replaced meanwhile isn't undone
+			mu := &links.mu
+			if prefix == outboxPrefix {
+				mu = &outbox.mu
+			}
+
+			mu.Lock()
 			n, err := migrateRecord(ctx, kv, key)
+			mu.Unlock()
 			if err != nil {
 				log.Warn("could not convert a stored record", "key", key, "error", err)
 
