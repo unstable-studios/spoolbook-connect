@@ -15,8 +15,8 @@ func TestLinks(t *testing.T) {
 
 	bad := []Link{
 		{MaterialsSpool: 0, Spool: linkTo("s1")},
-		{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "v", Filament: "a/b", Spool: "s"}},
-		{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "", Filament: "f", Spool: "s"}},
+		{MaterialsSpool: 1, Spool: spoolbook.Spool{Brand: "v", Filament: "a/b", Spool: "s"}},
+		{MaterialsSpool: 1, Spool: spoolbook.Spool{Brand: "", Filament: "f", Spool: "s"}},
 	}
 	for _, link := range bad {
 		if err := l.Put(ctx, link); err == nil {

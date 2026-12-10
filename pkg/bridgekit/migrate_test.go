@@ -1,0 +1,213 @@
+package bridgekit
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+)
+
+// stored 0.2.6 records, as that version wrote them
+const (
+	storedLink  = `{"materials_spool":12,"vendor":"prusament","filament":"pla","spool":"a","remaining":412.5}`
+	storedEntry = `{"key":%q,"spool":{"vendor":"prusament","filament":"pla","spool":"a"},` +
+		`"body":{"remaining":250},"seq":7,"attempts":2,"not_before":"2026-11-19T10:00:00Z","last_error":"503"}`
+)
+
+func seedOld(t *testing.T, kv KV) string {
+	t.Helper()
+
+	ctx := context.Background()
+	key := remainingKey(linkTo("a"))
+
+	if err := kv.Put(ctx, linkKey(12), []byte(storedLink)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := kv.Put(ctx, key, []byte(fmt.Sprintf(storedEntry, key))); err != nil {
+		t.Fatal(err)
+	}
+
+	return key
+}
+
+func TestMigrateStoredRecordsStillLoad(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kv := NewMemKV()
+	key := seedOld(t, kv)
+
+	if err := Migrate(ctx, kv, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	link, err := NewLinks(kv).Get(ctx, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if link.Spool != linkTo("a") || link.Remaining == nil || *link.Remaining != 412.5 {
+		t.Errorf("link = %+v", link)
+	}
+
+	c := newClock()
+	pending, err := NewOutbox(kv, quiet, c.now).Pending(ctx)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("Pending = %+v, %v", pending, err)
+	}
+
+	e := pending[0]
+	if e.Key != key || e.Spool != linkTo("a") || *e.Body.Remaining != 250 || e.Seq != 7 || e.Attempts != 2 ||
+		e.LastError != "503" || !e.NotBefore.Equal(time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("entry = %+v", e)
+	}
+
+	for _, k := range []string{linkKey(12), key} {
+		raw, _ := kv.Get(ctx, k)
+		if bytes.Contains(raw, []byte(`"vendor"`)) {
+			t.Errorf("%s still has vendor: %s", k, raw)
+		}
+	}
+}
+
+func TestMigrateTwice(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kv := NewMemKV()
+	key := seedOld(t, kv)
+
+	if err := Migrate(ctx, kv, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	first := map[string]string{}
+	for _, k := range []string{linkKey(12), key} {
+		raw, _ := kv.Get(ctx, k)
+		first[k] = string(raw)
+	}
+
+	if err := Migrate(ctx, kv, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	for k, want := range first {
+		if raw, _ := kv.Get(ctx, k); string(raw) != want {
+			t.Errorf("%s changed on the second run:\n%s\n%s", k, want, raw)
+		}
+	}
+}
+
+// failingKV fails the nth Put, as a crash part way through would.
+type failingKV struct {
+	KV
+	puts, failAt int
+}
+
+func (f *failingKV) Put(ctx context.Context, key string, value []byte) error {
+	f.puts++
+	if f.puts == f.failAt {
+		return errors.New("crash")
+	}
+
+	return f.KV.Put(ctx, key, value)
+}
+
+func TestMigrateResumesAfterACrash(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	mem := NewMemKV()
+	key := seedOld(t, mem)
+
+	if err := Migrate(ctx, &failingKV{KV: mem, failAt: 2}, quiet); err == nil {
+		t.Fatal("the failed write went unreported")
+	}
+
+	// the link is converted, the queued write is still whole and old
+	if raw, _ := mem.Get(ctx, key); !bytes.Contains(raw, []byte(`"vendor"`)) {
+		t.Fatalf("the failed record changed: %s", raw)
+	}
+
+	if err := Migrate(ctx, mem, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	pending, err := NewOutbox(mem, quiet, newClock().now).Pending(ctx)
+	if err != nil || len(pending) != 1 || pending[0].Spool != linkTo("a") {
+		t.Errorf("Pending = %+v, %v", pending, err)
+	}
+}
+
+func TestMigrateKeepsARecordAnOlderVersionWroteLater(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kv := NewMemKV()
+	key := seedOld(t, kv)
+
+	if err := Migrate(ctx, kv, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	// a downgraded version writes in the old format
+	_ = kv.Put(ctx, linkKey(13), []byte(`{"materials_spool":13,"vendor":"prusament","filament":"pla","spool":"b"}`))
+	late := remainingKey(linkTo("b"))
+	_ = kv.Put(ctx, late, []byte(fmt.Sprintf(storedEntry, late)))
+
+	// until the next start, nothing reads it as a link or sends it, and
+	// nothing drops it
+	l := NewLinks(kv)
+	if _, err := l.Get(ctx, 13); !errors.Is(err, ErrOlderFormat) {
+		t.Errorf("Get = %v", err)
+	}
+
+	if all, _ := l.List(ctx); len(all) != 1 {
+		t.Errorf("List = %+v", all)
+	}
+
+	o := NewOutbox(kv, quiet, newClock().now)
+	if pending, _ := o.Pending(ctx); len(pending) != 1 || pending[0].Key != key {
+		t.Errorf("Pending = %+v", pending)
+	}
+
+	if raw, err := kv.Get(ctx, late); err != nil || !bytes.Contains(raw, []byte(`"vendor"`)) {
+		t.Fatalf("the later record is gone or changed: %s, %v", raw, err)
+	}
+
+	if err := Migrate(ctx, kv, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	if link, err := l.Get(ctx, 13); err != nil || link.Spool != linkTo("b") {
+		t.Errorf("Get after Migrate = %+v, %v", link, err)
+	}
+
+	if pending, _ := o.Pending(ctx); len(pending) != 2 {
+		t.Errorf("Pending after Migrate = %+v", pending)
+	}
+}
+
+func TestMigrateLeavesOtherRecords(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kv := NewMemKV()
+
+	_ = kv.Put(ctx, seqKey, []byte("9"))
+	_ = kv.Put(ctx, pauseKey, []byte(`{"status":401}`))
+	_ = kv.Put(ctx, linkKey(5), []byte(`not json`))
+
+	if err := Migrate(ctx, kv, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	for k, want := range map[string]string{seqKey: "9", pauseKey: `{"status":401}`, linkKey(5): "not json"} {
+		if raw, _ := kv.Get(ctx, k); string(raw) != want {
+			t.Errorf("%s = %s", k, raw)
+		}
+	}
+}

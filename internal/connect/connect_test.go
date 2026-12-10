@@ -331,17 +331,17 @@ func TestLinkRoutes(t *testing.T) {
 		method, target, ctype, body string
 		status                      int
 	}{
-		{http.MethodPut, "/links/1" + q, jsonType, `{"vendor":"prusament","filament":"pla-galaxy-black","spool":"a1"}`, 200},
-		{http.MethodPut, "/links/0" + q, jsonType, `{"vendor":"v","filament":"f","spool":"s"}`, 400},
-		{http.MethodPut, "/links/2" + q, jsonType, `{"vendor":"v","filament":"../f","spool":"s"}`, 400},
+		{http.MethodPut, "/links/1" + q, jsonType, `{"brand":"prusament","filament":"pla-galaxy-black","spool":"a1"}`, 200},
+		{http.MethodPut, "/links/0" + q, jsonType, `{"brand":"v","filament":"f","spool":"s"}`, 400},
+		{http.MethodPut, "/links/2" + q, jsonType, `{"brand":"v","filament":"../f","spool":"s"}`, 400},
 		{http.MethodPut, "/links/2" + q, jsonType, `nope`, 400},
 		{http.MethodDelete, "/links/2" + q, "", ``, 404},
 		{http.MethodGet, "/links", "", ``, 200},
 		// what another site could send: a form, or no token
-		{http.MethodPut, "/links/3" + q, "application/x-www-form-urlencoded", `{"vendor":"v","filament":"f","spool":"s"}`, 415},
-		{http.MethodPut, "/links/3" + q, "text/plain", `{"vendor":"v","filament":"f","spool":"s"}`, 415},
-		{http.MethodPut, "/links/3", jsonType, `{"vendor":"v","filament":"f","spool":"s"}`, 403},
-		{http.MethodPut, "/links/3?token=00", jsonType, `{"vendor":"v","filament":"f","spool":"s"}`, 403},
+		{http.MethodPut, "/links/3" + q, "application/x-www-form-urlencoded", `{"brand":"v","filament":"f","spool":"s"}`, 415},
+		{http.MethodPut, "/links/3" + q, "text/plain", `{"brand":"v","filament":"f","spool":"s"}`, 415},
+		{http.MethodPut, "/links/3", jsonType, `{"brand":"v","filament":"f","spool":"s"}`, 403},
+		{http.MethodPut, "/links/3?token=00", jsonType, `{"brand":"v","filament":"f","spool":"s"}`, 403},
 		{http.MethodDelete, "/links/1", "", ``, 403},
 	}
 
@@ -354,7 +354,7 @@ func TestLinkRoutes(t *testing.T) {
 
 	var list struct{ Links []bridgekit.Link }
 	_ = json.Unmarshal(do(h, http.MethodGet, "/links", "", "").Body.Bytes(), &list)
-	if len(list.Links) != 1 || list.Links[0].Spool != (spoolbook.Spool{Vendor: "prusament", Filament: "pla-galaxy-black", Spool: "a1"}) {
+	if len(list.Links) != 1 || list.Links[0].Spool != (spoolbook.Spool{Brand: "prusament", Filament: "pla-galaxy-black", Spool: "a1"}) {
 		t.Fatalf("links = %+v", list.Links)
 	}
 
@@ -483,7 +483,7 @@ func TestStatusShowsAPause(t *testing.T) {
 
 	rt, h := newRoutes()
 	ctx := context.Background()
-	_ = rt.Outbox.Remaining(ctx, spoolbook.Spool{Vendor: "v", Filament: "f", Spool: "s"}, 1, 0)
+	_ = rt.Outbox.Remaining(ctx, spoolbook.Spool{Brand: "v", Filament: "f", Spool: "s"}, 1, 0)
 	_, _ = rt.Outbox.Flush(ctx, refuser{})
 
 	var st Status
@@ -497,7 +497,7 @@ func TestStatusShowsAPause(t *testing.T) {
 	}
 
 	// nothing left waiting and the wait over: no notice
-	_ = rt.Links.Put(ctx, bridgekit.Link{MaterialsSpool: 1, Spool: spoolbook.Spool{Vendor: "v", Filament: "f", Spool: "s"}})
+	_ = rt.Links.Put(ctx, bridgekit.Link{MaterialsSpool: 1, Spool: spoolbook.Spool{Brand: "v", Filament: "f", Spool: "s"}})
 	pending, _ := rt.Outbox.Pending(ctx)
 	_ = rt.KV.Delete(ctx, pending[0].Key)
 	rt.Outbox = bridgekit.NewOutbox(rt.KV, quiet, func() time.Time { return time.Now().Add(7 * time.Hour) })
@@ -522,7 +522,7 @@ func TestSignedOutCantWrite(t *testing.T) {
 
 	for _, w := range []*httptest.ResponseRecorder{
 		doAs(h, "", http.MethodGet, "/token", "", ""),
-		doAs(h, "", http.MethodPut, "/links/1?token=x", "application/json", `{"vendor":"v","filament":"f","spool":"s"}`),
+		doAs(h, "", http.MethodPut, "/links/1?token=x", "application/json", `{"brand":"v","filament":"f","spool":"s"}`),
 		doAs(h, "", http.MethodDelete, "/links/1?token=x", "", ""),
 		doAs(h, "", http.MethodPost, "/page", "application/x-www-form-urlencoded", "action=unlink&materials_spool=1&token=x"),
 	} {
@@ -660,8 +660,8 @@ func TestLinkChangesRunRelinked(t *testing.T) {
 		method, body string
 		status       int
 	}{
-		{http.MethodPut, `{"vendor":"prusament","filament":"pla","spool":"a1"}`, 200},
-		{http.MethodPut, `{"vendor":"prusament","filament":"pla","spool":"a2"}`, 200},
+		{http.MethodPut, `{"brand":"prusament","filament":"pla","spool":"a1"}`, 200},
+		{http.MethodPut, `{"brand":"prusament","filament":"pla","spool":"a2"}`, 200},
 		{http.MethodDelete, ``, 204},
 		{http.MethodDelete, ``, 404},
 	} {

@@ -25,7 +25,9 @@ sh e2e/run.sh                    # end to end against Connect's demo; see the he
 - `internal/connect`: the SDK adapters (record store, Materials'
   `routes.call`, the event dispatcher, this module's routes and page).
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,
-  `MemKV`), links, the outbox, `PrintID`. No SDK imports.
+  `MemKV`), links, the outbox, `PrintID`, and `Migrate`, which rewrites records
+  an older release stored (run on every start, before anything reads them; a
+  rename of a stored key adds its old name there). No SDK imports.
 - `pkg/spoolbook`: the token API client. No SDK imports.
 - `module.yaml`, `openapi.json`: checked by tests with the SDK's own parsers.
   `Settings` in `main.go` must match `options` (strict decoding).

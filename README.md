@@ -128,8 +128,8 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
 3. **Link spools.** Open
    `/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/page`
    on your Connect. It lists Materials' spools; paste each one's spoolbook
-   spool, either as `vendor/filament/spool` or as the spool page's address
-   (`…/app/spool/<vendor>/<filament>/<spool>`), and press Link. The same is
+   spool, either as `brand/filament/spool` or as the spool page's address
+   (`…/app/spool/<brand>/<filament>/<spool>`), and press Link. The same is
    available as JSON:
 
    ```sh
@@ -138,7 +138,7 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    curl -H "$A" $M/spools
    T=$(curl -s -H "$A" $M/token | sed 's/.*"token":"\([0-9a-f]*\)".*/\1/')
    curl -H "$A" -H 'Content-Type: application/json' -X PUT "$M/links/12?token=$T" \
-     -d '{"vendor":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
+     -d '{"brand":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
    curl -H "$A" -X DELETE "$M/links/12?token=$T"
    curl -H "Authorization: Bearer $PCL_TOKEN" $M/status
    ```
@@ -247,7 +247,8 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
   dispatcher and this module's routes.
 - `pkg/spoolbook`: the HTTP client for spoolbook's token API.
 - `pkg/bridgekit`: what any spoolbook bridge shares: the store interface, the
-  links, the outbox and the fixed print ids. No SDK imports, so another
+  links, the outbox, the fixed print ids and `Migrate`, which converts records
+  older releases stored. No SDK imports, so another
   bridge (Spoolman, OctoPrint) can import it.
 - `e2e/`: the end-to-end run against Connect's demo.
 

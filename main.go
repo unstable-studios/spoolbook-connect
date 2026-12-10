@@ -135,9 +135,16 @@ func run() error {
 
 			settings := bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token)
 
-			go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
-			go deliver(ctx, b.Outbox, client, settings, wake, log)
-			go settles(ctx, b)
+			go func() {
+				// nothing reads the links or the queue before they are converted
+				if !convert(ctx, kv, log) {
+					return
+				}
+
+				go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
+				go deliver(ctx, b.Outbox, client, settings, wake, log)
+				go settles(ctx, b)
+			}()
 		})
 
 		return nil
@@ -146,6 +153,26 @@ func run() error {
 	serves[routesapi.MethodServe] = routesapi.Serve(routes.Handler())
 
 	return conn.Serve(ctx)
+}
+
+// convert rewrites the records an older version stored, once the store
+// answers (the host marks the module ready just after plugin.configure). It
+// tries again until it works, and says false if the module stops first.
+func convert(ctx context.Context, kv bridgekit.KV, log *slog.Logger) bool {
+	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
+		err := bridgekit.Migrate(ctx, kv, log)
+		if err == nil {
+			return true
+		}
+
+		log.Warn("could not convert the stored records; trying again", "error", err, "in", wait.String())
+
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return false
+		}
+	}
 }
 
 // follow reads the event stream from where it last stopped, and opens it

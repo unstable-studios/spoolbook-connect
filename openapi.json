@@ -286,7 +286,7 @@
                   },
                   "spoolbook": {
                     "type": "string",
-                    "description": "vendor/filament/spool, or the spool page's address."
+                    "description": "brand/filament/spool, or the spool page's address."
                   }
                 }
               }
@@ -377,13 +377,13 @@
       "SpoolbookSpool": {
         "type": "object",
         "required": [
-          "vendor",
+          "brand",
           "filament",
           "spool"
         ],
         "description": "A spool in the spoolbook library.",
         "properties": {
-          "vendor": {
+          "brand": {
             "type": "string"
           },
           "filament": {
@@ -400,7 +400,7 @@
         "type": "object",
         "required": [
           "materials_spool",
-          "vendor",
+          "brand",
           "filament",
           "spool"
         ],
@@ -408,7 +408,7 @@
           "materials_spool": {
             "type": "integer"
           },
-          "vendor": {
+          "brand": {
             "type": "string"
           },
           "filament": {
