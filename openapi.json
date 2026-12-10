@@ -223,6 +223,10 @@
                       },
                       "description": "Each print in progress, with each tool's spool at its start."
                     },
+                    "converting": {
+                      "type": "string",
+                      "description": "Why the stored links and queue can't be converted yet, while nothing goes. Absent otherwise."
+                    },
                     "paused": {
                       "type": "object",
                       "description": "While spoolbook refuses the setup (token, role, address): why, and until when nothing goes."
@@ -286,7 +290,7 @@
                   },
                   "spoolbook": {
                     "type": "string",
-                    "description": "vendor/filament/spool, or the spool page's address."
+                    "description": "brand/filament/spool, or the spool page's address."
                   }
                 }
               }
@@ -377,13 +381,13 @@
       "SpoolbookSpool": {
         "type": "object",
         "required": [
-          "vendor",
+          "brand",
           "filament",
           "spool"
         ],
         "description": "A spool in the spoolbook library.",
         "properties": {
-          "vendor": {
+          "brand": {
             "type": "string"
           },
           "filament": {
@@ -400,7 +404,7 @@
         "type": "object",
         "required": [
           "materials_spool",
-          "vendor",
+          "brand",
           "filament",
           "spool"
         ],
@@ -408,7 +412,7 @@
           "materials_spool": {
             "type": "integer"
           },
-          "vendor": {
+          "brand": {
             "type": "string"
           },
           "filament": {

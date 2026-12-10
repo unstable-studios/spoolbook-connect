@@ -135,9 +135,11 @@ func run() error {
 
 			settings := bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token)
 
-			go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
-			go deliver(ctx, b.Outbox, client, settings, wake, log)
-			go settles(ctx, b)
+			go begin(ctx, kv, log, b.Links, b.Outbox, routes.SetConverting, func() {
+				go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
+				go deliver(ctx, b.Outbox, client, settings, wake, log)
+				go settles(ctx, b)
+			})
 		})
 
 		return nil
@@ -146,6 +148,40 @@ func run() error {
 	serves[routesapi.MethodServe] = routesapi.Serve(routes.Handler())
 
 	return conn.Serve(ctx)
+}
+
+// begin converts the records an older version stored, then runs start: the
+// event stream, the sender and the settler, which read them. It waits for the
+// store (the host marks the module ready just after plugin.configure), then
+// tries again until the conversion works, showing why while it doesn't. It
+// runs nothing if the module stops first.
+func begin(ctx context.Context, kv bridgekit.KV, log *slog.Logger, links *bridgekit.Links, outbox *bridgekit.Outbox, why func(string), start func()) {
+	for wait := 100 * time.Millisecond; outbox.Ready(ctx) != nil; wait = min(wait*2, 10*time.Second) {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return
+		}
+	}
+
+	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
+		err := bridgekit.Migrate(ctx, kv, log, links, outbox)
+		if err == nil {
+			why("")
+			start()
+
+			return
+		}
+
+		why("Can't convert the stored links and queue. Trying again. " + err.Error())
+		log.Warn("could not convert the stored records; trying again", "error", err, "in", wait.String())
+
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // follow reads the event stream from where it last stopped, and opens it

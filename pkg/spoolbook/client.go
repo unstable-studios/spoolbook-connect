@@ -2,7 +2,7 @@
 // write that records a spool's amount left, its prints, and the printer tool
 // it is on.
 //
-// POST /api/libraries/<library>/spools/<vendor>/<filament>/<spool>
+// POST /api/libraries/<library>/spools/<brand>/<filament>/<spool>
 // with Authorization: Bearer sbk_<id>_<secret>.
 package spoolbook
 
@@ -27,7 +27,7 @@ var TokenFormat = regexp.MustCompile(`^sbk_[0-9a-f]{16}_[A-Za-z0-9_-]{43}$`)
 // LibraryFormat is a library id.
 var LibraryFormat = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 
-// SlugFormat is a vendor, filament or spool id in a path.
+// SlugFormat is a brand, filament or spool id in a path.
 var SlugFormat = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
 // PrintIDFormat is a print id spoolbook accepts.
@@ -38,7 +38,7 @@ const MaxBodyBytes = 8 * 1024
 
 // Spool names one spool in a spoolbook library.
 type Spool struct {
-	Vendor   string `json:"vendor"`
+	Brand    string `json:"brand"`
 	Filament string `json:"filament"`
 	Spool    string `json:"spool"`
 }
@@ -46,7 +46,7 @@ type Spool struct {
 // Validate checks each part against what spoolbook's route accepts.
 func (s Spool) Validate() error {
 	for _, part := range []struct{ name, value string }{
-		{"vendor", s.Vendor}, {"filament", s.Filament}, {"spool", s.Spool},
+		{"brand", s.Brand}, {"filament", s.Filament}, {"spool", s.Spool},
 	} {
 		if !SlugFormat.MatchString(part.value) || len(part.value) > 100 {
 			return fmt.Errorf("%s %q is not a spoolbook id", part.name, part.value)
@@ -56,7 +56,7 @@ func (s Spool) Validate() error {
 	return nil
 }
 
-func (s Spool) String() string { return s.Vendor + "/" + s.Filament + "/" + s.Spool }
+func (s Spool) String() string { return s.Brand + "/" + s.Filament + "/" + s.Spool }
 
 // Print is one print, history on the spool.
 type Print struct {
@@ -262,7 +262,7 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 		return Result{}, &Error{Class: Permanent, Status: http.StatusRequestEntityTooLarge, Err: errors.New("body over 8 KB")}
 	}
 
-	target := c.base.JoinPath("api", "libraries", c.library, "spools", spool.Vendor, spool.Filament, spool.Spool)
+	target := c.base.JoinPath("api", "libraries", c.library, "spools", spool.Brand, spool.Filament, spool.Spool)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(body))
 	if err != nil {

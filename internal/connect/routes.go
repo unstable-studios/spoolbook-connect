@@ -53,9 +53,24 @@ type Routes struct {
 	Now func() time.Time
 
 	host atomic.Pointer[string]
+	// converting is why the stored records aren't converted yet, empty for
+	// none.
+	converting atomic.Pointer[string]
 
 	keyMu sync.Mutex
 	held  *formKeys
+}
+
+// SetConverting sets what keeps the stored records from being converted,
+// empty once they are. The status shows it.
+func (rt *Routes) SetConverting(why string) { rt.converting.Store(&why) }
+
+func (rt *Routes) convertingNow() string {
+	if p := rt.converting.Load(); p != nil {
+		return *p
+	}
+
+	return ""
 }
 
 // SetHost sets spoolbook's host, shown on the page and in the status.
@@ -301,7 +316,13 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 	var body spoolbook.Spool
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 	if err := json.Unmarshal(raw, &body); err != nil {
-		refuse(w, http.StatusBadRequest, "body", "Send vendor, filament and spool.")
+		refuse(w, http.StatusBadRequest, "body", "Send brand, filament and spool.")
+		return
+	}
+
+	// a body from before the rename sends vendor, not brand
+	if body.Brand == "" {
+		refuse(w, http.StatusBadRequest, "body", "Send brand, filament and spool.")
 		return
 	}
 
@@ -423,9 +444,12 @@ type Status struct {
 	Spoolbook string `json:"spoolbook"`
 	// Paused is set while spoolbook refuses the setup (token, role, address):
 	// nothing goes until a send works or the settings change.
-	Paused   *bridgekit.Pause  `json:"paused,omitempty"`
-	Pending  []bridgekit.Entry `json:"pending"`
-	Printing []bridge.Job      `json:"printing"`
+	Paused *bridgekit.Pause `json:"paused,omitempty"`
+	// Converting is set while the stored links and queue can't be converted
+	// on start: nothing is sent until they are.
+	Converting string            `json:"converting,omitempty"`
+	Pending    []bridgekit.Entry `json:"pending"`
+	Printing   []bridge.Job      `json:"printing"`
 }
 
 func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
@@ -447,7 +471,7 @@ func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Paused: paused, Pending: pending, Printing: jobs})
+	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
 }
 
 //go:embed page.html
@@ -542,7 +566,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err != nil {
-			rt.render(w, r, http.StatusBadRequest, "", "Enter the spoolbook spool as vendor/filament/spool.")
+			rt.render(w, r, http.StatusBadRequest, "", "Enter the spoolbook spool as brand/filament/spool.")
 			return
 		}
 
@@ -564,8 +588,8 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parseSpoolbookRef reads vendor/filament/spool, or a spool page's address
-// in spoolbook (…/app/spool/<vendor>/<filament>/<spool>).
+// parseSpoolbookRef reads brand/filament/spool, or a spool page's address
+// in spoolbook (…/app/spool/<brand>/<filament>/<spool>).
 func parseSpoolbookRef(s string) (spoolbook.Spool, error) {
 	s = strings.TrimSpace(s)
 	if u, err := url.Parse(s); err == nil && u.Scheme != "" {
@@ -575,11 +599,11 @@ func parseSpoolbookRef(s string) (spoolbook.Spool, error) {
 	s, _, _ = strings.Cut(s, "?")
 	parts := strings.Split(strings.Trim(s, "/"), "/")
 	if len(parts) < 3 {
-		return spoolbook.Spool{}, errors.New("want vendor/filament/spool")
+		return spoolbook.Spool{}, errors.New("want brand/filament/spool")
 	}
 
 	parts = parts[len(parts)-3:]
-	spool := spoolbook.Spool{Vendor: parts[0], Filament: parts[1], Spool: parts[2]}
+	spool := spoolbook.Spool{Brand: parts[0], Filament: parts[1], Spool: parts[2]}
 
 	return spool, spool.Validate()
 }

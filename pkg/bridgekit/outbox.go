@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
@@ -111,6 +112,9 @@ type Outbox struct {
 	rateUntil time.Time
 	// settings is the hash of the settings in force.
 	settings string
+	// migrated is set once Migrate has converted every record, after which a
+	// queued update with no spool is one no conversion can fix.
+	migrated atomic.Bool
 }
 
 // SettingsHash is what a pause remembers of the settings: a hash, so the
@@ -313,10 +317,19 @@ func (o *Outbox) Pending(ctx context.Context) ([]Entry, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	return o.pending(ctx)
+	return o.pending(ctx, false)
 }
 
-func (o *Outbox) pending(ctx context.Context) ([]Entry, error) {
+// pendingToSend is Pending for the sender, which also moves aside what can't
+// be sent. A read (the status) never writes.
+func (o *Outbox) pendingToSend(ctx context.Context) ([]Entry, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.pending(ctx, true)
+}
+
+func (o *Outbox) pending(ctx context.Context, repair bool) ([]Entry, error) {
 	keys, err := o.kv.List(ctx, outboxPrefix)
 	if err != nil {
 		return nil, err
@@ -335,7 +348,23 @@ func (o *Outbox) pending(ctx context.Context) ([]Entry, error) {
 
 		var e Entry
 		if err := json.Unmarshal(raw, &e); err != nil || e.Key != key {
-			o.quarantine(ctx, key, raw, err)
+			// a read (the status) never writes: the sender moves it
+			if repair {
+				o.quarantine(ctx, key, raw, err)
+			}
+
+			continue
+		}
+
+		// no spool to send to. Before Migrate has run it may be an update in
+		// an older format, which it converts: left alone. After, it is one an
+		// older release rewrote (a rollback), moved aside like an unreadable
+		// one, by the sender only.
+		if err := e.Spool.Validate(); err != nil {
+			if repair && o.migrated.Load() {
+				o.quarantine(ctx, key, raw, err)
+			}
+
 			continue
 		}
 
@@ -469,7 +498,7 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 		return until(paused.Until)
 	}
 
-	entries, err := o.Pending(ctx)
+	entries, err := o.pendingToSend(ctx)
 	if err != nil {
 		return 0, err
 	}

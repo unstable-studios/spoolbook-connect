@@ -24,7 +24,7 @@ func newClock() *clock                   { return &clock{t: time.Date(2026, 11, 
 func id(n int64) *int64                  { return &n }
 func f(v float64) *float64               { return &v }
 func linkTo(spool string) spoolbook.Spool {
-	return spoolbook.Spool{Vendor: "prusament", Filament: "pla", Spool: spool}
+	return spoolbook.Spool{Brand: "prusament", Filament: "pla", Spool: spool}
 }
 
 // fakeMaterials answers tools per printer and spools by id. readings, when

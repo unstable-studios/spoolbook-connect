@@ -37,7 +37,7 @@
       <td>
         {{if .Link}}
         <form method="post" action="page">
-          <code>{{.Link.Vendor}}/{{.Link.Filament}}/{{.Link.Spool}}</code>
+          <code>{{.Link.Brand}}/{{.Link.Filament}}/{{.Link.Spool}}</code>
           <input type="hidden" name="materials_spool" value="{{.ID}}">
           <input type="hidden" name="token" value="{{$.Token}}">
           <button name="action" value="unlink">Unlink</button>
@@ -46,7 +46,7 @@
         <form method="post" action="page">
           <input type="hidden" name="materials_spool" value="{{.ID}}">
           <input type="hidden" name="token" value="{{$.Token}}">
-          <input type="text" name="spoolbook" aria-label="spoolbook spool for #{{.ID}}" placeholder="vendor/filament/spool or the spool's address">
+          <input type="text" name="spoolbook" aria-label="spoolbook spool for #{{.ID}}" placeholder="brand/filament/spool or the spool's address">
           <button name="action" value="link">Link</button>
         </form>
         {{end}}

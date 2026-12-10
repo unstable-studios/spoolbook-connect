@@ -582,3 +582,25 @@ func TestToolWaitsBehindAMissingSpool(t *testing.T) {
 		t.Fatalf("sent %+v while the spool is held", send.sent)
 	}
 }
+
+// A read of the queue (the status) never writes: only the sender moves aside
+// a record it can't read.
+func TestPendingDoesNotMoveAnUnreadableRecord(t *testing.T) {
+	t.Parallel()
+
+	o, kv, _ := newOutbox()
+	ctx := context.Background()
+	_ = kv.Put(ctx, outboxPrefix+"r/garbage", []byte("{not json"))
+
+	if _, err := o.Pending(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := kv.Get(ctx, outboxPrefix+"r/garbage"); err != nil {
+		t.Errorf("a read moved it: %v", err)
+	}
+
+	if _, err := kv.Get(ctx, badPrefix+outboxPrefix+"r/garbage"); err != ErrNotFound {
+		t.Errorf("a read wrote bad/: %v", err)
+	}
+}

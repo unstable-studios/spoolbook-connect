@@ -128,8 +128,8 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
 3. **Link spools.** Open
    `/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/page`
    on your Connect. It lists Materials' spools; paste each one's spoolbook
-   spool, either as `vendor/filament/spool` or as the spool page's address
-   (`…/app/spool/<vendor>/<filament>/<spool>`), and press Link. The same is
+   spool, either as `brand/filament/spool` or as the spool page's address
+   (`…/app/spool/<brand>/<filament>/<spool>`), and press Link. The same is
    available as JSON:
 
    ```sh
@@ -138,13 +138,27 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    curl -H "$A" $M/spools
    T=$(curl -s -H "$A" $M/token | sed 's/.*"token":"\([0-9a-f]*\)".*/\1/')
    curl -H "$A" -H 'Content-Type: application/json' -X PUT "$M/links/12?token=$T" \
-     -d '{"vendor":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
+     -d '{"brand":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
    curl -H "$A" -X DELETE "$M/links/12?token=$T"
    curl -H "Authorization: Bearer $PCL_TOKEN" $M/status
    ```
 
    `GET /status` shows the updates waiting to go, each with its last error,
    and the prints in progress.
+
+## Upgrading and downgrading
+
+On every start the module rewrites the links and queued updates an older
+release stored (`vendor` became `brand`). Nothing is lost and nothing needs
+doing. While a record can't be converted, nothing is sent and `GET /status`
+says why in `converting`.
+
+Rolling back to 0.2.x after that loses data. Those releases can't read the
+rewritten records: they drop every queued update, and the first weight change
+on a link writes it back without its spool, which unlinks it. After going back
+to a newer release, link the spools again (`PUT /links/{id}`). A queued update
+without a spoolbook spool is moved aside under `bad/`; a link without one is
+ignored until the spool is linked again.
 
 ## Delivery
 
@@ -247,7 +261,8 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
   dispatcher and this module's routes.
 - `pkg/spoolbook`: the HTTP client for spoolbook's token API.
 - `pkg/bridgekit`: what any spoolbook bridge shares: the store interface, the
-  links, the outbox and the fixed print ids. No SDK imports, so another
+  links, the outbox, the fixed print ids and `Migrate`, which converts records
+  older releases stored. No SDK imports, so another
   bridge (Spoolman, OctoPrint) can import it.
 - `e2e/`: the end-to-end run against Connect's demo.
 
