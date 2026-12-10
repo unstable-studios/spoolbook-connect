@@ -43,16 +43,16 @@ func TestMigrateStoredRecordsStillLoad(t *testing.T) {
 	kv := NewMemKV()
 	key := seedOld(t, kv)
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
-	link, err := NewLinks(kv).Get(ctx, 12)
+	link, err := NewLinks(kv, "Materials spool").Get(ctx, 12)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if link.Spool != linkTo("a") || link.Remaining == nil || *link.Remaining != 412.5 {
+	if link.OutsideSpool != 12 || link.Spool != linkTo("a") || link.Remaining == nil || *link.Remaining != 412.5 {
 		t.Errorf("link = %+v", link)
 	}
 
@@ -70,8 +70,10 @@ func TestMigrateStoredRecordsStillLoad(t *testing.T) {
 
 	for _, k := range []string{linkKey(12), key} {
 		raw, _ := kv.Get(ctx, k)
-		if bytes.Contains(raw, []byte(`"vendor"`)) {
-			t.Errorf("%s still has vendor: %s", k, raw)
+		for _, old := range []string{`"vendor"`, `"materials_spool"`} {
+			if bytes.Contains(raw, []byte(old)) {
+				t.Errorf("%s still has %s: %s", k, old, raw)
+			}
 		}
 	}
 }
@@ -83,7 +85,7 @@ func TestMigrateTwice(t *testing.T) {
 	kv := NewMemKV()
 	key := seedOld(t, kv)
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +95,7 @@ func TestMigrateTwice(t *testing.T) {
 		first[k] = string(raw)
 	}
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -126,7 +128,7 @@ func TestMigrateResumesAfterACrash(t *testing.T) {
 	mem := NewMemKV()
 	key := seedOld(t, mem)
 
-	if err := Migrate(ctx, &failingKV{KV: mem, failAt: 2}, quiet, NewLinks(mem), NewOutbox(mem, quiet, newClock().now)); err == nil {
+	if err := Migrate(ctx, &failingKV{KV: mem, failAt: 2}, quiet, NewLinks(mem, "Materials spool"), NewOutbox(mem, quiet, newClock().now)); err == nil {
 		t.Fatal("the failed write went unreported")
 	}
 
@@ -135,7 +137,7 @@ func TestMigrateResumesAfterACrash(t *testing.T) {
 		t.Fatalf("the failed record changed: %s", raw)
 	}
 
-	if err := Migrate(ctx, mem, quiet, NewLinks(mem), NewOutbox(mem, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, mem, quiet, NewLinks(mem, "Materials spool"), NewOutbox(mem, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -145,10 +147,11 @@ func TestMigrateResumesAfterACrash(t *testing.T) {
 	}
 }
 
-// 0.2.6 reading a converted link re-marshals it on the first weight change:
-// brand is dropped and vendor is written empty. The same for a queued update
-// it retries. Neither can be sent to, so the link is no link and the update is
-// moved aside, not warned about for ever.
+// A link or queued update with no spoolbook spool can't be used: the link is
+// no link until the spool is linked again, and the update is moved aside, not
+// warned about for ever. 0.2.6 never writes a converted link back (it reads
+// its Materials spool id as 0), but it does retry an update, and a link
+// could have lost its spool otherwise; this is the record such a write leaves.
 func TestMigrateAfterARollback(t *testing.T) {
 	t.Parallel()
 
@@ -156,7 +159,7 @@ func TestMigrateAfterARollback(t *testing.T) {
 	kv := NewMemKV()
 	key := seedOld(t, kv)
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,11 +169,11 @@ func TestMigrateAfterARollback(t *testing.T) {
 	_ = kv.Put(ctx, late, []byte(fmt.Sprintf(
 		`{"key":%q,"spool":{"vendor":"","filament":"pla","spool":"b"},"body":{"remaining":250},"seq":8,"attempts":1,"not_before":"2026-11-19T10:00:00Z"}`, late)))
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
-	l := NewLinks(kv)
+	l := NewLinks(kv, "Materials spool")
 	if _, err := l.Get(ctx, 12); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Get = %v", err)
 	}
@@ -180,7 +183,7 @@ func TestMigrateAfterARollback(t *testing.T) {
 	}
 
 	// linking the spool again replaces it
-	if err := l.Put(ctx, Link{MaterialsSpool: 12, Spool: linkTo("a")}); err != nil {
+	if err := l.Put(ctx, Link{OutsideSpool: 12, Spool: linkTo("a")}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -192,7 +195,7 @@ func TestMigrateAfterARollback(t *testing.T) {
 
 	// Migrate ran on this Outbox's pair: the status read doesn't move it,
 	// the sender's pass does
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), o); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), o); err != nil {
 		t.Fatal(err)
 	}
 
@@ -244,7 +247,7 @@ func TestMigrateDoesNotUndoADelete(t *testing.T) {
 	mem := NewMemKV()
 	_ = seedOld(t, mem)
 
-	links := NewLinks(mem)
+	links := NewLinks(mem, "Materials spool")
 	done := make(chan struct{})
 	kv := &hookKV{KV: mem, key: linkKey(12)}
 	kv.hook = func() {
@@ -283,7 +286,7 @@ func TestMigrateLeavesOtherRecords(t *testing.T) {
 	_ = kv.Put(ctx, pauseKey, []byte(`{"status":401}`))
 	_ = kv.Put(ctx, linkKey(5), []byte(`not json`))
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), NewOutbox(kv, quiet, newClock().now)); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -322,7 +325,7 @@ func TestPendingBeforeMigrateLeavesOldUpdates(t *testing.T) {
 		t.Fatalf("the update was quarantined: %v", err)
 	}
 
-	if err := Migrate(ctx, kv, quiet, NewLinks(kv), o); err != nil {
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), o); err != nil {
 		t.Fatal(err)
 	}
 
@@ -336,4 +339,54 @@ type refusing struct{}
 
 func (refusing) Send(context.Context, spoolbook.Spool, spoolbook.Update) (spoolbook.Result, error) {
 	return spoolbook.Result{}, &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("no")}
+}
+
+// a link can be in any mix: the two renames are independent
+func TestMigrateLinkWithOnlyOneOldKey(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kv := NewMemKV()
+
+	_ = kv.Put(ctx, linkKey(4), []byte(`{"materials_spool":4,"brand":"prusament","filament":"pla","spool":"c"}`))
+	_ = kv.Put(ctx, linkKey(5), []byte(`{"outside_spool":5,"vendor":"prusament","filament":"pla","spool":"d"}`))
+
+	if err := Migrate(ctx, kv, quiet, NewLinks(kv, "Materials spool"), NewOutbox(kv, quiet, newClock().now)); err != nil {
+		t.Fatal(err)
+	}
+
+	l := NewLinks(kv, "Materials spool")
+	for id, spool := range map[int64]string{4: "c", 5: "d"} {
+		if link, err := l.Get(ctx, id); err != nil || link.OutsideSpool != id || link.Spool != linkTo(spool) {
+			t.Errorf("Get(%d) = %+v, %v", id, link, err)
+		}
+	}
+}
+
+// A link with no Materials spool id is no link, whatever its spool says.
+func TestLinksWithoutAnIDAreNone(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kv := NewMemKV()
+
+	_ = kv.Put(ctx, linkKey(7), []byte(`{"outside_spool":0,"brand":"prusament","filament":"pla","spool":"a"}`))
+	_ = kv.Put(ctx, linkKey(8), []byte(`{"brand":"prusament","filament":"pla","spool":"b"}`))
+	_ = kv.Put(ctx, linkKey(9), []byte(`{"outside_spool":9,"brand":"prusament","filament":"pla","spool":"c"}`))
+
+	l := NewLinks(kv, "Materials spool")
+	for _, id := range []int64{7, 8} {
+		if _, err := l.Get(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get(%d) = %v", id, err)
+		}
+	}
+
+	if link, err := l.Get(ctx, 9); err != nil || link.OutsideSpool != 9 {
+		t.Errorf("Get(9) = %+v, %v", link, err)
+	}
+
+	all, err := l.List(ctx)
+	if err != nil || len(all) != 1 || all[0].OutsideSpool != 9 {
+		t.Errorf("List = %+v, %v", all, err)
+	}
 }

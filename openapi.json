@@ -403,14 +403,15 @@
       "Link": {
         "type": "object",
         "required": [
-          "materials_spool",
+          "outside_spool",
           "brand",
           "filament",
           "spool"
         ],
         "properties": {
-          "materials_spool": {
-            "type": "integer"
+          "outside_spool": {
+            "type": "integer",
+            "description": "The Materials spool id."
           },
           "brand": {
             "type": "string"

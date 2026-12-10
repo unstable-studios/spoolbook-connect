@@ -497,7 +497,7 @@ func TestStatusShowsAPause(t *testing.T) {
 	}
 
 	// nothing left waiting and the wait over: no notice
-	_ = rt.Links.Put(ctx, bridgekit.Link{MaterialsSpool: 1, Spool: spoolbook.Spool{Brand: "v", Filament: "f", Spool: "s"}})
+	_ = rt.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: spoolbook.Spool{Brand: "v", Filament: "f", Spool: "s"}})
 	pending, _ := rt.Outbox.Pending(ctx)
 	_ = rt.KV.Delete(ctx, pending[0].Key)
 	rt.Outbox = bridgekit.NewOutbox(rt.KV, quiet, func() time.Time { return time.Now().Add(7 * time.Hour) })

@@ -586,7 +586,7 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 			}
 		}
 
-		if err := b.Links.Noted(ctx, q.link.MaterialsSpool, q.link.Spool, q.remaining); err != nil {
+		if err := b.Links.Noted(ctx, q.link.OutsideSpool, q.link.Spool, q.remaining); err != nil {
 			return err
 		}
 	}

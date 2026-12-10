@@ -307,7 +307,7 @@ func (rt *Routes) listLinks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
-	id, err := bridgekit.ParseSpoolID(r.PathValue("materials_spool"))
+	id, err := rt.Links.ParseID(r.PathValue("materials_spool"))
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "spool", "Give a Materials spool id.")
 		return
@@ -326,7 +326,7 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	link := bridgekit.Link{MaterialsSpool: id, Spool: body}
+	link := bridgekit.Link{OutsideSpool: id, Spool: body}
 	before := rt.linkOf(r.Context(), id)
 	if err := rt.Links.Put(r.Context(), link); err != nil {
 		refuse(w, http.StatusBadRequest, "link", err.Error())
@@ -339,7 +339,7 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Routes) deleteLink(w http.ResponseWriter, r *http.Request) {
-	id, err := bridgekit.ParseSpoolID(r.PathValue("materials_spool"))
+	id, err := rt.Links.ParseID(r.PathValue("materials_spool"))
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "spool", "Give a Materials spool id.")
 		return
@@ -397,7 +397,7 @@ func (rt *Routes) rows(ctx context.Context, principal string) ([]SpoolRow, error
 
 	linked := map[int64]spoolbook.Spool{}
 	for _, l := range links {
-		linked[l.MaterialsSpool] = l.Spool
+		linked[l.OutsideSpool] = l.Spool
 	}
 
 	spools, err := rt.Spools.Spools(ctx, principal)
@@ -551,7 +551,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := bridgekit.ParseSpoolID(r.PostForm.Get("materials_spool"))
+	id, err := rt.Links.ParseID(r.PostForm.Get("materials_spool"))
 	if err != nil {
 		rt.render(w, r, http.StatusBadRequest, "", "Pick a Materials spool.")
 		return
@@ -562,7 +562,7 @@ func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
 		spool, err := parseSpoolbookRef(r.PostForm.Get("spoolbook"))
 		before := rt.linkOf(r.Context(), id)
 		if err == nil {
-			err = rt.Links.Put(r.Context(), bridgekit.Link{MaterialsSpool: id, Spool: spool})
+			err = rt.Links.Put(r.Context(), bridgekit.Link{OutsideSpool: id, Spool: spool})
 		}
 
 		if err != nil {

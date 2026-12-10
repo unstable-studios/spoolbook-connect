@@ -2,6 +2,7 @@ package bridgekit
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
@@ -11,12 +12,12 @@ func TestLinks(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	l := NewLinks(NewMemKV())
+	l := NewLinks(NewMemKV(), "Materials spool")
 
 	bad := []Link{
-		{MaterialsSpool: 0, Spool: linkTo("s1")},
-		{MaterialsSpool: 1, Spool: spoolbook.Spool{Brand: "v", Filament: "a/b", Spool: "s"}},
-		{MaterialsSpool: 1, Spool: spoolbook.Spool{Brand: "", Filament: "f", Spool: "s"}},
+		{OutsideSpool: 0, Spool: linkTo("s1")},
+		{OutsideSpool: 1, Spool: spoolbook.Spool{Brand: "v", Filament: "a/b", Spool: "s"}},
+		{OutsideSpool: 1, Spool: spoolbook.Spool{Brand: "", Filament: "f", Spool: "s"}},
 	}
 	for _, link := range bad {
 		if err := l.Put(ctx, link); err == nil {
@@ -24,8 +25,8 @@ func TestLinks(t *testing.T) {
 		}
 	}
 
-	_ = l.Put(ctx, Link{MaterialsSpool: 12, Spool: linkTo("a")})
-	_ = l.Put(ctx, Link{MaterialsSpool: 3, Spool: linkTo("b")})
+	_ = l.Put(ctx, Link{OutsideSpool: 12, Spool: linkTo("a")})
+	_ = l.Put(ctx, Link{OutsideSpool: 3, Spool: linkTo("b")})
 
 	all, _ := l.List(ctx)
 	if len(all) != 2 {
@@ -40,13 +41,13 @@ func TestLinks(t *testing.T) {
 		t.Errorf("Get after Delete: %v", err)
 	}
 
-	if _, err := ParseSpoolID("12"); err != nil {
+	if _, err := l.ParseID("12"); err != nil {
 		t.Error(err)
 	}
 
 	for _, s := range []string{"", "0", "-2", "x"} {
-		if _, err := ParseSpoolID(s); err == nil {
-			t.Errorf("ParseSpoolID(%q) accepted", s)
+		if _, err := l.ParseID(s); err == nil {
+			t.Errorf("ParseID(%q) accepted", s)
 		}
 	}
 }
@@ -55,12 +56,12 @@ func TestNotedRereadsTheLink(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	l := NewLinks(NewMemKV())
-	_ = l.Put(ctx, Link{MaterialsSpool: 1, Spool: linkTo("s1")})
-	_ = l.Put(ctx, Link{MaterialsSpool: 2, Spool: linkTo("s2")})
+	l := NewLinks(NewMemKV(), "Materials spool")
+	_ = l.Put(ctx, Link{OutsideSpool: 1, Spool: linkTo("s1")})
+	_ = l.Put(ctx, Link{OutsideSpool: 2, Spool: linkTo("s2")})
 
 	// relinked to another spoolbook spool meanwhile: the new link stays fresh
-	_ = l.Put(ctx, Link{MaterialsSpool: 1, Spool: linkTo("other")})
+	_ = l.Put(ctx, Link{OutsideSpool: 1, Spool: linkTo("other")})
 	if err := l.Noted(ctx, 1, linkTo("s1"), 500); err != nil {
 		t.Fatal(err)
 	}
@@ -85,5 +86,21 @@ func TestNotedRereadsTheLink(t *testing.T) {
 
 	if got, _ := l.Get(ctx, 1); got.Remaining == nil || *got.Remaining != 400 {
 		t.Errorf("link = %+v", got)
+	}
+}
+
+func TestLinkErrorsNameTheBridgesSpool(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	l := NewLinks(NewMemKV(), "Spoolman spool")
+
+	err := l.Put(ctx, Link{OutsideSpool: 0, Spool: linkTo("s1")})
+	if err == nil || !strings.Contains(err.Error(), "Spoolman spool") || strings.Contains(err.Error(), "Materials") {
+		t.Errorf("Put error = %v", err)
+	}
+
+	if _, err := l.ParseID("x"); err == nil || !strings.Contains(err.Error(), "Spoolman spool") {
+		t.Errorf("ParseID error = %v", err)
 	}
 }

@@ -149,16 +149,16 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
 ## Upgrading and downgrading
 
 On every start the module rewrites the links and queued updates an older
-release stored (`vendor` became `brand`). Nothing is lost and nothing needs
-doing. While a record can't be converted, nothing is sent and `GET /status`
-says why in `converting`.
+release stored (`vendor` became `brand`, `materials_spool` became
+`outside_spool`; `GET /links` and the answers of `PUT /links/{id}` use the new
+names). Nothing is lost and nothing needs doing. While a record can't be
+converted, nothing is sent and `GET /status` says why in `converting`.
 
-Rolling back to 0.2.x after that loses data. Those releases can't read the
-rewritten records: they drop every queued update, and the first weight change
-on a link writes it back without its spool, which unlinks it. After going back
-to a newer release, link the spools again (`PUT /links/{id}`). A queued update
-without a spoolbook spool is moved aside under `bad/`; a link without one is
-ignored until the spool is linked again.
+Rolling back to 0.2.x keeps the links: it reads a rewritten link as Materials
+spool 0 and never writes it, so they work again after you upgrade. It can't
+send the updates the newer release had queued, and drops them; the next weight
+change queues the current amount again. A link you change while on 0.2.x is
+converted at the next start of a newer release.
 
 ## Delivery
 

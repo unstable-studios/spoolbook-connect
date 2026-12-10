@@ -11,10 +11,12 @@ import (
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
-// Link maps one Materials spool to one spoolbook spool.
+// Link maps one outside spool, the one the bridge listens to, to one
+// spoolbook spool.
 type Link struct {
-	// MaterialsSpool is the Materials spool id.
-	MaterialsSpool int64 `json:"materials_spool"`
+	// OutsideSpool is the bridge's own id for the spool (a Materials spool
+	// id, a Spoolman spool id).
+	OutsideSpool int64 `json:"outside_spool"`
 	spoolbook.Spool
 	// Remaining is the last amount left queued for spoolbook, nil before the
 	// first.
@@ -29,19 +31,23 @@ func linkKey(id int64) string { return linkPrefix + strconv.FormatInt(id, 10) }
 // read-then-write (Noted) from undoing a Put or Delete made meanwhile.
 type Links struct {
 	kv KV
-	mu sync.Mutex
+	// outside names the bridge's spool in what people read, as "Materials
+	// spool" or "Spoolman spool".
+	outside string
+	mu      sync.Mutex
 }
 
-// NewLinks returns the links in kv.
-func NewLinks(kv KV) *Links { return &Links{kv: kv} }
+// NewLinks returns the links in kv. outside is what the bridge calls its own
+// spool, for the errors people see.
+func NewLinks(kv KV, outside string) *Links { return &Links{kv: kv, outside: outside} }
 
-// Get returns the link of a Materials spool, and ErrNotFound for none.
+// Get returns the link of an outside spool, and ErrNotFound for none.
 func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	var link Link
 	err := GetJSON(ctx, l.kv, linkKey(id), &link)
 	// a link without a usable spool (an older release's rewrite of a converted
 	// link) is no link: it is replaced when the spool is linked again
-	if err == nil && link.Spool.Validate() != nil {
+	if err == nil && (link.OutsideSpool <= 0 || link.Spool.Validate() != nil) {
 		return Link{}, ErrNotFound
 	}
 
@@ -51,8 +57,8 @@ func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 // Put adds or replaces a link. Replacing one forgets what was last queued, so
 // the next weight is sent.
 func (l *Links) Put(ctx context.Context, link Link) error {
-	if link.MaterialsSpool <= 0 {
-		return errors.New("materials_spool must be a Materials spool id")
+	if link.OutsideSpool <= 0 {
+		return fmt.Errorf("a link needs a %s id above 0", l.outside)
 	}
 
 	if err := link.Spool.Validate(); err != nil {
@@ -64,7 +70,7 @@ func (l *Links) Put(ctx context.Context, link Link) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return PutJSON(ctx, l.kv, linkKey(link.MaterialsSpool), link)
+	return PutJSON(ctx, l.kv, linkKey(link.OutsideSpool), link)
 }
 
 // Noted records what was last queued for a link. It reads the link again, and
@@ -99,7 +105,7 @@ func (l *Links) Delete(ctx context.Context, id int64) error {
 	return l.kv.Delete(ctx, linkKey(id))
 }
 
-// List returns every link, by Materials spool id.
+// List returns every link, by outside spool id.
 func (l *Links) List(ctx context.Context) ([]Link, error) {
 	keys, err := l.kv.List(ctx, linkPrefix)
 	if err != nil {
@@ -118,7 +124,7 @@ func (l *Links) List(ctx context.Context) ([]Link, error) {
 		}
 
 		// see Get
-		if link.Spool.Validate() != nil {
+		if link.OutsideSpool <= 0 || link.Spool.Validate() != nil {
 			continue
 		}
 
@@ -128,11 +134,11 @@ func (l *Links) List(ctx context.Context) ([]Link, error) {
 	return links, nil
 }
 
-// ParseSpoolID reads a Materials spool id from a path or form.
-func ParseSpoolID(s string) (int64, error) {
+// ParseID reads an outside spool id from a path or form.
+func (l *Links) ParseID(s string) (int64, error) {
 	id, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("%q is not a Materials spool id", s)
+		return 0, fmt.Errorf("%q is not a %s id", s, l.outside)
 	}
 
 	return id, nil

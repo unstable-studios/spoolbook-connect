@@ -348,7 +348,7 @@ func TestRelinkedMovesTheMark(t *testing.T) {
 
 	// Materials spool 1 relinked from s1 to s3
 	before, _ := b.Links.Get(ctx, 1)
-	if err := b.Links.Put(ctx, bridgekit.Link{MaterialsSpool: 1, Spool: linkTo("s3")}); err != nil {
+	if err := b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("s3")}); err != nil {
 		t.Fatal(err)
 	}
 
