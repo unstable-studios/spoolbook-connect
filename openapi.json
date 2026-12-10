@@ -410,7 +410,8 @@
         ],
         "properties": {
           "outside_spool": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The Materials spool id."
           },
           "brand": {
             "type": "string"
