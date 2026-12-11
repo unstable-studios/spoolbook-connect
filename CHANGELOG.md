@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.5...v0.3.6) (2026-12-11)
+
+
+### Features
+
+* **ui:** create in spoolbook, clean headings and columns, gradient swatches ([#74](https://github.com/unstable-studios/spoolbook-connect/issues/74)) ([d190a55](https://github.com/unstable-studios/spoolbook-connect/commit/d190a55a03ac254ffcb12a8e3be741dc2710b753))
+
 ## [0.3.5](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.4...v0.3.5) (2026-12-11)
 
 
