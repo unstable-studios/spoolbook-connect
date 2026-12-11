@@ -27,6 +27,7 @@ export interface Call {
   readonly method: string;
   readonly credentials: RequestCredentials | undefined;
   readonly authorization: string | null;
+  readonly contentType: string | null;
   readonly body: string | undefined;
 }
 
@@ -93,6 +94,7 @@ export const stubHost = (
       method: init?.method ?? 'GET',
       credentials: init?.credentials,
       authorization: headers.get('authorization'),
+      contentType: headers.get('content-type'),
       body: typeof init?.body === 'string' ? init.body : undefined,
     });
 

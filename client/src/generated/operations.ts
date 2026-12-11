@@ -6,11 +6,11 @@ import type { operations } from "./module-api.js";
 
 /** Every operation the document declares, keyed by its operationId. */
 export const operationTable = {
-  "apply-plan": { id: "apply-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply", response: "json", anonymous: false },
+  "apply-plan": { id: "apply-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply", body: "application/json", response: "json", anonymous: false },
   "cancel-pairing": { id: "cancel-pairing", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", response: "none", anonymous: false },
   "delete-link": { id: "delete-link", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", response: "none", anonymous: false },
-  "disconnect": { id: "disconnect", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect", response: "none", anonymous: false },
-  "dismiss-plan": { id: "dismiss-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss", response: "none", anonymous: false },
+  "disconnect": { id: "disconnect", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect", body: "application/json", response: "none", anonymous: false },
+  "dismiss-plan": { id: "dismiss-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss", body: "application/json", response: "none", anonymous: false },
   "list-links": { id: "list-links", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links", response: "json", anonymous: false },
   "list-printer-tools": { id: "list-printer-tools", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/printers/{device_id}/tools", response: "json", anonymous: false },
   "list-spools": { id: "list-spools", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools", response: "json", anonymous: false },
@@ -22,7 +22,7 @@ export const operationTable = {
   "read-plan-job": { id: "read-plan-job", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/job", response: "json", anonymous: false },
   "read-status": { id: "read-status", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status", response: "json", anonymous: false },
   "read-token": { id: "read-token", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/token", response: "json", anonymous: false },
-  "start-pairing": { id: "start-pairing", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", response: "json", anonymous: false },
+  "start-pairing": { id: "start-pairing", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", body: "application/json", response: "json", anonymous: false },
 } as const satisfies Record<string, Operation>;
 
 /** The routes of module com.github.aux.unstable-studios.spoolbook-connect, one method per operation, bound to one transport. */
@@ -35,6 +35,7 @@ export interface Operations {
   applyPlan(
     request: {
       query: operations["apply-plan"]["parameters"]["query"];
+      body: NonNullable<operations["apply-plan"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,
   ): Promise<operations["apply-plan"]["responses"][202]["content"]["application/json"]>;
@@ -72,6 +73,7 @@ export interface Operations {
   disconnect(
     request: {
       query: operations["disconnect"]["parameters"]["query"];
+      body: NonNullable<operations["disconnect"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -84,6 +86,7 @@ export interface Operations {
   dismissPlan(
     request: {
       query: operations["dismiss-plan"]["parameters"]["query"];
+      body: NonNullable<operations["dismiss-plan"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -215,6 +218,7 @@ export interface Operations {
   startPairing(
     request: {
       query: operations["start-pairing"]["parameters"]["query"];
+      body: NonNullable<operations["start-pairing"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,
   ): Promise<operations["start-pairing"]["responses"][200]["content"]["application/json"]>;

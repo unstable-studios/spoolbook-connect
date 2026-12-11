@@ -534,6 +534,8 @@ export interface components {
             /** @description The linked spool's page in Spoolbook, where it is now. Absent while no library is set up. */
             page?: string;
         };
+        /** @description An empty object. */
+        Empty: Record<string, never>;
     };
     responses: never;
     parameters: never;
@@ -553,7 +555,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description An empty JSON object. A JSON body is what a form on another site can't send. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
         responses: {
             /** @description Disconnected. */
             204: {
@@ -794,7 +801,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description An empty JSON object. A JSON body is what a form on another site can't send. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
         responses: {
             /** @description The code. */
             200: {
@@ -948,7 +960,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description An empty JSON object. A JSON body is what a form on another site can't send. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
         responses: {
             /** @description Started. */
             202: {
@@ -1007,7 +1024,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description An empty JSON object. A JSON body is what a form on another site can't send. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
         responses: {
             /** @description Put off. */
             204: {

@@ -149,3 +149,36 @@ func TestTokenAndLibraryAreOptional(t *testing.T) {
 		t.Errorf("empty settings don't decode: %v", err)
 	}
 }
+
+// TestWritesDeclareAJSONBody: the write routes refuse anything but a JSON body
+// (guarded in internal/connect), and the generated client sends a body, with
+// its Content-Type, only when the document declares one. A POST or PUT with no
+// declared body reaches the module without a Content-Type, and is refused.
+func TestWritesDeclareAJSONBody(t *testing.T) {
+	t.Parallel()
+
+	var doc struct {
+		Paths map[string]map[string]struct {
+			RequestBody *struct {
+				Required bool                       `json:"required"`
+				Content  map[string]json.RawMessage `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(openAPI, &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, ops := range doc.Paths {
+		for method, op := range ops {
+			if method != "post" && method != "put" && method != "patch" {
+				continue
+			}
+
+			b := op.RequestBody
+			if b == nil || !b.Required || b.Content["application/json"] == nil {
+				t.Errorf("%s %s: no required application/json body", strings.ToUpper(method), path)
+			}
+		}
+	}
+}
