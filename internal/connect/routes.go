@@ -5,19 +5,15 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,6 +58,8 @@ type Routes struct {
 
 	keyMu sync.Mutex
 	held  *formKeys
+
+	lib libraryCache
 }
 
 // SetConverting sets what keeps the stored records from being converted,
@@ -233,8 +231,7 @@ func (rt *Routes) Handler() http.Handler {
 	mux.HandleFunc("GET /token", rt.token)
 	mux.HandleFunc("GET /spools", rt.listSpools)
 	mux.HandleFunc("GET /status", rt.status)
-	mux.HandleFunc("GET /page", rt.page)
-	mux.HandleFunc("POST /page", rt.pagePost)
+	mux.HandleFunc("GET /library", rt.library)
 
 	return mux
 }
@@ -403,6 +400,9 @@ func (rt *Routes) relinked(ctx context.Context, id int64, before *bridgekit.Link
 type SpoolRow struct {
 	bridge.MaterialsSpool
 	Link *spoolbook.Spool `json:"link,omitempty"`
+	// LinkMovedTo is where the linked spool is now, when a merge or rename
+	// in spoolbook retired the path the link names.
+	LinkMovedTo string `json:"link_moved_to,omitempty"`
 }
 
 func (rt *Routes) rows(ctx context.Context, principal string) ([]SpoolRow, error) {
@@ -416,6 +416,8 @@ func (rt *Routes) rows(ctx context.Context, principal string) ([]SpoolRow, error
 		linked[l.OutsideSpool] = l.Spool
 	}
 
+	moves := rt.movesNow()
+
 	spools, err := rt.Spools.Spools(ctx, principal)
 	if err != nil {
 		return nil, err
@@ -426,7 +428,7 @@ func (rt *Routes) rows(ctx context.Context, principal string) ([]SpoolRow, error
 	for _, s := range spools {
 		row := SpoolRow{MaterialsSpool: s}
 		if l, ok := linked[s.ID]; ok {
-			row.Link = &l
+			row.Link, row.LinkMovedTo = &l, moves[l.String()]
 		}
 
 		seen[s.ID] = true
@@ -436,7 +438,7 @@ func (rt *Routes) rows(ctx context.Context, principal string) ([]SpoolRow, error
 	// a link whose spool Materials no longer lists
 	for id, l := range linked {
 		if !seen[id] {
-			rows = append(rows, SpoolRow{MaterialsSpool: bridge.MaterialsSpool{ID: id}, Link: &l})
+			rows = append(rows, SpoolRow{MaterialsSpool: bridge.MaterialsSpool{ID: id}, Link: &l, LinkMovedTo: moves[l.String()]})
 		}
 	}
 
@@ -458,6 +460,9 @@ func (rt *Routes) listSpools(w http.ResponseWriter, r *http.Request) {
 // Status is what the module is doing.
 type Status struct {
 	Spoolbook string `json:"spoolbook"`
+	// Library is the library spoolbook says the token belongs to, once it
+	// has taken the token.
+	Library *LibraryName `json:"library,omitempty"`
 	// Setup is set while the settings keep anything from going: a token or
 	// library not entered yet, or one spoolbook refuses. It says what to fix.
 	Setup string `json:"setup,omitempty"`
@@ -490,140 +495,5 @@ func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Setup: rt.Setup(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
-}
-
-//go:embed page.html
-var pageHTML string
-
-var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
-
-type pageData struct {
-	Host    string
-	Setup   string
-	Rows    []SpoolRow
-	Pending int
-	Paused  *bridgekit.Pause
-	Token   string
-	Error   string
-	Notice  string
-}
-
-// pageCSP allows the page's own inline styles and form posts to itself only.
-// The host may drop it (it keeps its own security headers); it's sent anyway.
-const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
-
-func (rt *Routes) render(w http.ResponseWriter, r *http.Request, status int, notice, failure string) {
-	data := pageData{Host: rt.Host(), Setup: rt.Setup(), Notice: notice, Error: failure}
-
-	token, err := rt.formToken(r.Context(), routesapi.PrincipalOf(r))
-	if err != nil && data.Error == "" {
-		data.Error = "Can't read this module's store. Try again."
-	}
-
-	data.Token = token
-
-	if paused, err := rt.Outbox.Active(r.Context()); err == nil {
-		data.Paused = paused
-	}
-
-	rows, err := rt.rows(r.Context(), routesapi.PrincipalOf(r))
-	if err != nil && data.Error == "" {
-		data.Error = "Can't read Materials' spools. Is Materials installed and running?"
-	}
-
-	data.Rows = rows
-
-	if pending, err := rt.Outbox.Pending(r.Context()); err == nil {
-		data.Pending = len(pending)
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	noStore(w)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", pageCSP)
-	w.WriteHeader(status)
-	_ = pageTemplate.Execute(w, data)
-}
-
-func (rt *Routes) page(w http.ResponseWriter, r *http.Request) {
-	rt.render(w, r, http.StatusOK, "", "")
-}
-
-// pagePost takes the page's forms. The host passes no redirect, so it answers
-// the page itself.
-func (rt *Routes) pagePost(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if err := r.ParseForm(); err != nil {
-		rt.render(w, r, http.StatusBadRequest, "", "Can't read the form.")
-		return
-	}
-
-	principal := routesapi.PrincipalOf(r)
-	if principal == "" {
-		rt.render(w, r, http.StatusForbidden, "", "Sign in to Connect.")
-		return
-	}
-
-	if ok, err := rt.tokenOK(r.Context(), principal, r.PostForm.Get("token")); err != nil || !ok {
-		rt.render(w, r, http.StatusForbidden, "", "Reload the page and try again.")
-		return
-	}
-
-	id, err := rt.Links.ParseID(r.PostForm.Get("materials_spool"))
-	if err != nil {
-		rt.render(w, r, http.StatusBadRequest, "", "Pick a Materials spool.")
-		return
-	}
-
-	switch r.PostForm.Get("action") {
-	case "link":
-		spool, err := parseSpoolbookRef(r.PostForm.Get("spoolbook"))
-		before := rt.linkOf(r.Context(), id)
-		if err == nil {
-			err = rt.Links.Put(r.Context(), bridgekit.Link{OutsideSpool: id, Spool: spool})
-		}
-
-		if err != nil {
-			rt.render(w, r, http.StatusBadRequest, "", "Enter the spoolbook spool as brand/filament/spool.")
-			return
-		}
-
-		rt.relinked(r.Context(), id, before)
-
-		rt.render(w, r, http.StatusOK, "Linked.", "")
-	case "unlink":
-		before := rt.linkOf(r.Context(), id)
-		if err := rt.Links.Delete(r.Context(), id); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
-			rt.render(w, r, http.StatusBadGateway, "", "Can't remove the link. Try again.")
-			return
-		}
-
-		rt.relinked(r.Context(), id, before)
-
-		rt.render(w, r, http.StatusOK, "Unlinked.", "")
-	default:
-		rt.render(w, r, http.StatusBadRequest, "", "Unknown action.")
-	}
-}
-
-// parseSpoolbookRef reads brand/filament/spool, or a spool page's address
-// in spoolbook (…/app/spool/<brand>/<filament>/<spool>).
-func parseSpoolbookRef(s string) (spoolbook.Spool, error) {
-	s = strings.TrimSpace(s)
-	if u, err := url.Parse(s); err == nil && u.Scheme != "" {
-		s = u.Path
-	}
-
-	s, _, _ = strings.Cut(s, "?")
-	parts := strings.Split(strings.Trim(s, "/"), "/")
-	if len(parts) < 3 {
-		return spoolbook.Spool{}, errors.New("want brand/filament/spool")
-	}
-
-	parts = parts[len(parts)-3:]
-	spool := spoolbook.Spool{Brand: parts[0], Filament: parts[1], Spool: parts[2]}
-
-	return spool, spool.Validate()
+	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Library: rt.libraryName(), Setup: rt.Setup(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
 }

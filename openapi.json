@@ -191,7 +191,7 @@
       "get": {
         "operationId": "read-status",
         "summary": "What the module is doing",
-        "description": "The spoolbook host it sends to, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.",
+        "description": "The spoolbook host it sends to, the library spoolbook names for the token, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.",
         "responses": {
           "200": {
             "description": "The status.",
@@ -234,6 +234,22 @@
                     "paused": {
                       "type": "object",
                       "description": "While spoolbook refuses the setup (token, role, address): why, and until when nothing goes."
+                    },
+                    "library": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "The library spoolbook says the token belongs to. Absent until spoolbook has taken the token."
                     }
                   }
                 }
@@ -246,78 +262,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/page": {
-      "get": {
-        "operationId": "read-page",
-        "summary": "The links page",
-        "description": "A plain HTML page listing Materials' spools, to link and unlink them.",
-        "responses": {
-          "200": {
-            "description": "The page.",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "submit-page",
-        "summary": "Link or unlink from the page",
-        "description": "Takes the page's form (action link or unlink, materials_spool, spoolbook) and answers the page again.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "link",
-                      "unlink"
-                    ]
-                  },
-                  "materials_spool": {
-                    "type": "string"
-                  },
-                  "spoolbook": {
-                    "type": "string",
-                    "description": "brand/filament/spool, or the spool page's address."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The page.",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The page, with what was wrong.",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }
@@ -351,6 +295,60 @@
           },
           "default": {
             "description": "Refused, with a code and a title.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/library": {
+      "get": {
+        "operationId": "read-library",
+        "summary": "The spoolbook library's spools",
+        "description": "One row per spool of the library this module sends to, read from spoolbook with the module's token and kept for a minute. The token never leaves the module.",
+        "responses": {
+          "200": {
+            "description": "The library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "revision",
+                    "rows"
+                  ],
+                  "properties": {
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LibraryRow"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/not-set-up: the settings aren't entered or spoolbook refuses them; the title says what to fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook: spoolbook can't be read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -467,6 +465,73 @@
           },
           "link": {
             "$ref": "#/components/schemas/SpoolbookSpool"
+          },
+          "link_moved_to": {
+            "type": "string",
+            "description": "Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names. Known once the library has been read."
+          }
+        }
+      },
+      "LibraryRow": {
+        "type": "object",
+        "required": [
+          "path",
+          "brand",
+          "filament",
+          "spool",
+          "filament_name",
+          "brand_name",
+          "material"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "brand/filament/spool, what a link names."
+          },
+          "brand": {
+            "type": "string"
+          },
+          "filament": {
+            "type": "string"
+          },
+          "spool": {
+            "type": "string"
+          },
+          "filament_name": {
+            "type": "string"
+          },
+          "brand_name": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "description": "The color's name."
+          },
+          "swatch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The color as #RRGGBB, several for a multi-color filament."
+          },
+          "remaining": {
+            "type": "number",
+            "description": "Grams left, as spoolbook has it."
+          },
+          "net_weight": {
+            "type": "number",
+            "description": "Grams on a full spool."
+          },
+          "finished": {
+            "type": "string",
+            "description": "The date the spool was used up."
+          },
+          "tag": {
+            "type": "string",
+            "description": "The OpenPrintTag tag's instance UUID."
           }
         }
       }
