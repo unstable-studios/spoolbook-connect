@@ -5,6 +5,8 @@ import type { LibraryRow, SpoolRow } from '../api';
 export interface Group {
   /** Brand, material and color, folded: one group per filament color. */
   key: string;
+  /** Brand and color folded, what the picker's order depends on. */
+  pickKey: string;
   brand: string;
   material: string;
   colorRgba: string;
@@ -27,8 +29,15 @@ export const hexOf = (rgba: string | undefined): string | undefined => {
  * Materials' spools by filament color. Groups with a spool to link come
  * first, then by brand and material; spools by id within a group. A link
  * whose Materials spool is gone is a group of its own.
+ *
+ * `order` is the order of keys the page first drew. Groups it names keep
+ * their place, so linking a group's last spool doesn't move it from under
+ * the person; a new group goes after them.
  */
-export const groupRows = (spools: readonly SpoolRow[]): Group[] => {
+export const groupRows = (
+  spools: readonly SpoolRow[],
+  order: readonly string[] = [],
+): Group[] => {
   const groups = new Map<string, Group>();
 
   for (const row of spools) {
@@ -40,6 +49,7 @@ export const groupRows = (spools: readonly SpoolRow[]): Group[] => {
     if (!group) {
       group = {
         key,
+        pickKey: [fold(row.brand_name), colorRgba].join('|'),
         brand: row.brand_name ?? '',
         material: row.material_name ?? '',
         colorRgba,
@@ -56,8 +66,12 @@ export const groupRows = (spools: readonly SpoolRow[]): Group[] => {
   const out = [...groups.values()];
   for (const g of out) g.rows.sort((a, b) => a.id - b.id);
 
+  const place = new Map(order.map((key, i) => [key, i]));
+  const placeOf = (g: Group) => place.get(g.key) ?? place.size;
+
   return out.sort(
     (a, b) =>
+      placeOf(a) - placeOf(b) ||
       Number(b.unlinked > 0) - Number(a.unlinked > 0) ||
       a.brand.localeCompare(b.brand) ||
       a.material.localeCompare(b.material) ||
@@ -129,3 +143,42 @@ export const describe = (
   ]
     .filter(Boolean)
     .join(' · ');
+
+/**
+ * The name of a Materials color: the spoolbook color nearest it, when one is
+ * near enough, else its hex.
+ */
+export const colorNameOf = (
+  colorRgba: string,
+  library: readonly LibraryRow[],
+): string | undefined => {
+  if (colorRgba === '') return undefined;
+  let best: { name: string; d: number } | undefined;
+  for (const row of library) {
+    for (const s of row.swatch ?? []) {
+      const hex = hexOf(s);
+      if (hex === undefined || row.color === undefined) continue;
+      const d = colorDistance(hex, colorRgba);
+      if (d <= NEAR_COLOR && (best === undefined || d < best.d)) {
+        best = { name: row.color, d };
+      }
+    }
+  }
+
+  return best?.name ?? colorRgba.toUpperCase();
+};
+
+/** Whether a group matches what was typed in the search box. */
+export const matches = (
+  group: Group,
+  colorName: string | undefined,
+  query: string,
+): boolean => {
+  const q = fold(query);
+  if (q === '') return true;
+
+  return (
+    [group.brand, group.material, colorName].some((s) => fold(s).includes(q)) ||
+    group.rows.some((r) => `#${String(r.id)}` === q || String(r.id) === q)
+  );
+};

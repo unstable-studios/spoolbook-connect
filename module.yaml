@@ -69,5 +69,3 @@ ui:
     settings:
       - id: connection
         title: Connection
-      - id: matching
-        title: Matching

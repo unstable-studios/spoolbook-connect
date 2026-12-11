@@ -146,8 +146,8 @@ or later, Node 22 and pnpm 11).
    first. Pick each one's spoolbook spool from the list beside it: spools of
    the same brand and a near color come first, and spools already linked or
    used up are left out. A link whose spoolbook spool was merged or renamed
-   says where it went. The **Matching** tab says how spools will be matched
-   once that's automatic. The same is available as JSON:
+   says where it went. The Connection tab lists the order automatic matching
+   will use. The same is available as JSON:
 
    ```sh
    M=http://prusa-connect.local:8080/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect
@@ -165,6 +165,20 @@ or later, Node 22 and pnpm 11).
    updates waiting to go, each with its last error, and the prints in
    progress. `GET /library` is the library's spools, read from spoolbook at
    most once a minute.
+
+## Upgrading and downgrading
+
+On every start the module rewrites the links and queued updates an older
+release stored (`vendor` became `brand`, `materials_spool` became
+`outside_spool`; `GET /links` and the answers of `PUT /links/{id}` use the new
+names). Nothing is lost and nothing needs doing. While a record can't be
+converted, nothing is sent and `GET /status` says why in `converting`.
+
+Rolling back to 0.2.x keeps the links: it reads a rewritten link as Materials
+spool 0 and never writes it, so they work again after you upgrade. It can't
+send the updates the newer release had queued, and drops them; the next weight
+change queues the current amount again. A link you change while on 0.2.x is
+converted at the next start of a newer release.
 
 ## Delivery
 
@@ -269,7 +283,7 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
   older releases stored. No SDK imports, so another
   bridge (Spoolman, OctoPrint) can import it.
 - `ui/`: the browser half (Svelte 5 on `@prusa/connect-ui`): the Spools
-  page and the Connection and Matching tabs. `client/` is its client for
+  page and the Connection tab. `client/` is its client for
   this module's routes, generated from `openapi.json` by Connect's
   `generate-client-sdk -module`. Connect's `@prusa` packages aren't on npm:
   `sh scripts/ui-deps.sh` clones Connect at the tag into `.prusa-connect/`

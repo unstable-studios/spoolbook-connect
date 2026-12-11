@@ -61,7 +61,12 @@ jobs:
           go-version-file: go.mod
       - run: sh scripts/ui-build.sh check
       - name: client/ matches openapi.json
-        run: git diff --exit-code -- client/
+        run: |
+          if [ -n "$(git status --porcelain -- client/)" ]; then
+            git status --porcelain -- client/
+            echo "::error::client/ is stale: run sh scripts/ui-build.sh and commit client/"
+            exit 1
+          fi
 
   # The check the "CI gate" ruleset requires. It runs on every PR and passes
   # when go and ui passed and, on a release PR, the release check passed too. A

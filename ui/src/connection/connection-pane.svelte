@@ -1,6 +1,7 @@
 <!--
-  The Connection tab, first on this module's page under Settings, Extensions:
-  where updates go, whether they go, and what to fix when they don't.
+  The Connection tab, first on this extension's page under Settings,
+  Extensions: where updates go, whether they go, what to fix when they
+  don't, and how spools are matched.
 -->
 <script lang="ts">
   import {
@@ -22,73 +23,85 @@
 
   let status = $state<Status | undefined>(undefined);
   let unread = $state(false);
+  let reading = $state(false);
 
-  const read = () => {
-    unread = false;
-    void routes.status(host.signal).then(
-      (answer) => {
-        status = answer;
-      },
-      () => {
-        unread = true;
-      },
-    );
+  const read = async () => {
+    reading = true;
+    try {
+      status = await routes.status(host.signal);
+      unread = false;
+    } catch {
+      unread = true;
+    } finally {
+      reading = false;
+    }
   };
 
-  $effect(read);
-
-  const rows = $derived.by((): KeyValueRow[] => {
-    if (!status) return [];
-
-    return [
-      {
-        id: 'address',
-        label: t('spoolbook.connection.address'),
-        value: status.spoolbook === '' ? undefined : status.spoolbook,
-        mono: true,
-      },
-      {
-        id: 'library',
-        label: t('spoolbook.connection.library'),
-        value: status.library
-          ? status.library.name || status.library.id
-          : undefined,
-      },
-      {
-        id: 'waiting',
-        label: t('spoolbook.connection.waiting'),
-        value: String(status.pending.length),
-      },
-      {
-        id: 'printing',
-        label: t('spoolbook.connection.printing'),
-        value: String(status.printing.length),
-      },
-    ];
+  $effect(() => {
+    void read();
   });
 
-  const paused = $derived(
-    status?.paused as { status?: number; error?: string } | undefined,
-  );
+  const rows = $derived.by((): KeyValueRow[] => [
+    {
+      id: 'address',
+      label: t('spoolbook.connection.address'),
+      value: status?.spoolbook === '' ? undefined : status?.spoolbook,
+      mono: true,
+    },
+    {
+      id: 'library',
+      label: t('spoolbook.connection.library'),
+      value: status?.library
+        ? status.library.name || status.library.id
+        : undefined,
+    },
+    {
+      id: 'waiting',
+      label: t('spoolbook.connection.waiting'),
+      value: status ? String(status.pending.length) : undefined,
+    },
+    {
+      id: 'printing',
+      label: t('spoolbook.connection.printing'),
+      value: status ? String(status.printing.length) : undefined,
+    },
+  ]);
+
+  const paused = $derived(status?.paused as { status?: number } | undefined);
+  const pausedText = $derived.by(() => {
+    const code = paused?.status ?? 0;
+    if (code === 401 || code === 403)
+      return t('spoolbook.connection.paused.token');
+    if (code >= 300 && code < 400)
+      return t('spoolbook.connection.paused.moved');
+
+    return t('spoolbook.connection.paused.other', { status: String(code) });
+  });
 </script>
 
-<SettingsPane title={t('spoolbook.connection.title')} edged>
+<SettingsPane
+  title={t('spoolbook.connection.title')}
+  description={status?.library && status.spoolbook
+    ? t('spoolbook.connection.sending', {
+        library: status.library.name || status.library.id,
+        address: status.spoolbook,
+      })
+    : undefined}
+  edged
+>
   <div
     class="flex max-w-3xl flex-col gap-section-gap p-panel-padding-mobile @lg/pane:p-panel-padding"
   >
-    <p class="text-body text-muted-foreground">
-      {t('spoolbook.connection.about')}
-    </p>
-
     {#if unread}
       <Alert variant="destructive" data-part="unread">
-        <AlertDescription>{t('spoolbook.connection.unread')}</AlertDescription>
+        <AlertTitle>{t('spoolbook.connection.unread.title')}</AlertTitle>
+        <AlertDescription>
+          <span>{t('spoolbook.connection.unread.body')}</span>
+          <Button variant="link" pending={reading} onclick={() => void read()}>
+            {t('spoolbook.tryAgain')}
+          </Button>
+        </AlertDescription>
       </Alert>
-      <div>
-        <Button variant="secondary" onclick={read}
-          >{t('spoolbook.tryAgain')}</Button
-        >
-      </div>
     {/if}
 
     {#if status?.setup}
@@ -104,32 +117,46 @@
     {#if paused}
       <Alert variant="destructive" data-part="paused">
         <AlertTitle>{t('spoolbook.connection.paused.title')}</AlertTitle>
-        <AlertDescription>
-          {t('spoolbook.connection.paused.body', {
-            status: String(paused.status ?? ''),
-            error: paused.error ?? '',
-          })}
-        </AlertDescription>
+        <AlertDescription>{pausedText}</AlertDescription>
       </Alert>
     {/if}
 
     {#if status?.converting}
-      <Alert variant="warning" data-part="converting">
+      <Alert variant="info" data-part="converting">
         <AlertTitle>{t('spoolbook.connection.converting.title')}</AlertTitle>
         <AlertDescription>{status.converting}</AlertDescription>
       </Alert>
     {/if}
 
-    {#if status}
-      <div data-part="facts"><KeyValueList {rows} /></div>
-      <div>
-        <a
-          class="text-sm font-medium text-primary underline-offset-4 hover:underline"
-          href={host.pageHref('spools')}
-        >
-          {t('spoolbook.connection.openSpools')}
-        </a>
+    {#if !unread}
+      <div data-part="facts" aria-busy={status === undefined}>
+        <KeyValueList {rows} />
       </div>
     {/if}
+
+    <section class="flex flex-col gap-3" data-part="matching">
+      <h3 class="text-sm font-semibold">
+        {t('spoolbook.connection.matching')}
+      </h3>
+      <p class="text-body">{t('spoolbook.connection.matching.order')}</p>
+      <ol class="text-body ms-5 list-decimal space-y-1">
+        <li>{t('spoolbook.connection.matching.tag')}</li>
+        <li>{t('spoolbook.connection.matching.material')}</li>
+        <li>{t('spoolbook.connection.matching.name')}</li>
+      </ol>
+      <div>
+        <Button variant="secondary">
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <a
+              {...props}
+              href={host.pageHref('spools')}
+              data-part="open-spools"
+            >
+              {t('spoolbook.connection.openSpools')}
+            </a>
+          {/snippet}
+        </Button>
+      </div>
+    </section>
   </div>
 </SettingsPane>

@@ -7,7 +7,7 @@ import { type Answer, type Stub, stubHost } from '../test/host';
 
 // The whole module as the app drives it: the stub host runs the bundle's
 // setup, and each case renders what it registered. The page reads the library
-// first, then Materials' spools.
+// and Materials' spools at once: Materials' spools are asked first.
 
 const MOUNT =
   '/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect';
@@ -66,18 +66,15 @@ describe('the module', () => {
     const stub = started([{ status: 200, body: {} }]);
 
     expect(Object.keys(stub.registered.pages)).toEqual(['spools']);
-    expect(Object.keys(stub.registered.settings)).toEqual([
-      'connection',
-      'matching',
-    ]);
+    expect(Object.keys(stub.registered.settings)).toEqual(['connection']);
   });
 });
 
 describe('the spools page', () => {
   it('groups the spools, offers a picker for one to link, and shows where a link moved', async () => {
     const stub = started([
-      { status: 200, body: LIBRARY },
       { status: 200, body: SPOOLS },
+      { status: 200, body: LIBRARY },
     ]);
     await opened(stub);
 
@@ -97,15 +94,17 @@ describe('the spools page', () => {
       .element(page.getByText('Not in Materials'))
       .toBeInTheDocument();
 
+    // both asked at once, Materials' spools first
     expect(stub.calls.map((c) => c.url)).toEqual([
-      `${MOUNT}/library`,
       `${MOUNT}/spools`,
+      `${MOUNT}/library`,
     ]);
     expect(stub.calls.every((c) => c.authorization === null)).toBe(true);
   });
 
   it('says what to set up, and still lists the spools, when there are no settings', async () => {
     const stub = started([
+      { status: 200, body: SPOOLS },
       {
         status: 409,
         body: {
@@ -115,14 +114,13 @@ describe('the spools page', () => {
         },
         contentType: 'application/problem+json',
       },
-      { status: 200, body: SPOOLS },
     ]);
     await opened(stub);
 
     await expect
       .element(
         page.getByText(
-          "Linking needs the token and library ID on this extension's Settings tab.",
+          'Enter the library token and library ID under Settings, Extensions, spoolbook, Settings.',
         ),
       )
       .toBeInTheDocument();
@@ -132,6 +130,7 @@ describe('the spools page', () => {
 
   it('keeps the table when spoolbook is down', async () => {
     const stub = started([
+      { status: 200, body: SPOOLS },
       {
         status: 502,
         body: {
@@ -141,14 +140,13 @@ describe('the spools page', () => {
         },
         contentType: 'application/problem+json',
       },
-      { status: 200, body: SPOOLS },
     ]);
     await opened(stub);
 
     await expect
       .element(
         page.getByText(
-          "Can't read the spoolbook library. Linking is off until it answers.",
+          "Couldn't reach spoolbook. Check the address on the Settings tab.",
         ),
       )
       .toBeInTheDocument();
@@ -157,13 +155,52 @@ describe('the spools page', () => {
 
   it('says so when Materials has no spools', async () => {
     const stub = started([
-      { status: 200, body: LIBRARY },
       { status: 200, body: { spools: [] } },
+      { status: 200, body: LIBRARY },
     ]);
     await opened(stub);
 
     await expect
       .element(page.getByText('No spools in Materials'))
       .toBeInTheDocument();
+  });
+
+  it('offers no spoolbook spool a moved link now holds', async () => {
+    const moved = {
+      ...LIBRARY.rows[0],
+      path: 'prusament/pla/s9',
+      spool: 's9',
+      color: 'Moved Black',
+    };
+    const stub = started([
+      { status: 200, body: SPOOLS },
+      { status: 200, body: { ...LIBRARY, rows: [...LIBRARY.rows, moved] } },
+    ]);
+    await opened(stub);
+
+    await page.getByRole('combobox').click();
+    await expect
+      .element(page.getByRole('option', { name: /Galaxy Black/ }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole('option', { name: /Moved Black/ }))
+      .not.toBeInTheDocument();
+  });
+
+  it("says when the spools offered are from spoolbook's last answer", async () => {
+    const stub = started([
+      { status: 200, body: SPOOLS },
+      { status: 200, body: { ...LIBRARY, stale: true } },
+    ]);
+    await opened(stub);
+
+    await expect
+      .element(
+        page.getByText(
+          "spoolbook isn't answering. The spools offered are from its last answer.",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect.element(page.getByRole('combobox')).toBeInTheDocument();
   });
 });

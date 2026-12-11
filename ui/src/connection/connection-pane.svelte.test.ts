@@ -55,7 +55,7 @@ describe('the connection tab', () => {
       .toBeInTheDocument();
   });
 
-  it('says spoolbook refuses the updates', async () => {
+  it('says spoolbook refuses the token, and what to fix', async () => {
     await opened([
       {
         status: 200,
@@ -64,10 +64,25 @@ describe('the connection tab', () => {
     ]);
 
     await expect
-      .element(page.getByText('spoolbook refuses this server’s updates'))
-      .not.toBeInTheDocument();
+      .element(page.getByText('spoolbook refuses updates'))
+      .toBeInTheDocument();
     await expect
-      .element(page.getByText("spoolbook refuses this server's updates"))
+      .element(
+        page.getByText(
+          "spoolbook doesn't take the token. Check the token and library ID on the Settings tab.",
+        ),
+      )
+      .toBeInTheDocument();
+  });
+
+  it('shows how spools are matched and links to the spools page', async () => {
+    await opened([{ status: 200, body: STATUS }]);
+
+    await expect
+      .element(page.getByText('The OpenPrintTag tag a printer read'))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole('link', { name: 'Link spools' }))
       .toBeInTheDocument();
   });
 });

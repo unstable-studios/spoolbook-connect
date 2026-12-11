@@ -4,7 +4,6 @@ import { defineModule } from '@prusa/connect-ui/slots';
 
 import ConnectionPane from './connection/connection-pane.svelte';
 import { holdHost } from './host';
-import MatchingPane from './matching/matching-pane.svelte';
 import SpoolsPage from './spools/spools-page.svelte';
 import './styles.css';
 
@@ -15,5 +14,15 @@ export default defineModule((host) => {
   // declare is refused at run time and the app drops this module.
   host.register.page('spools', SpoolsPage);
   host.register.settings('connection', ConnectionPane);
-  host.register.settings('matching', MatchingPane);
+
+  // The settings form's labels, in place of the ones made from the keys.
+  host.describeSetting?.('spoolbook_url', {
+    title: host.t('spoolbook.settings.address'),
+  });
+  host.describeSetting?.('library', {
+    title: host.t('spoolbook.settings.library'),
+  });
+  host.describeSetting?.('token', {
+    title: host.t('spoolbook.settings.token'),
+  });
 });

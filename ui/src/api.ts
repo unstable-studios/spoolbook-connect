@@ -19,7 +19,9 @@ export type Status =
 export interface Api {
   status(signal?: AbortSignal): Promise<Status>;
   spools(signal?: AbortSignal): Promise<SpoolRow[]>;
-  library(signal?: AbortSignal): Promise<LibraryRow[]>;
+  library(
+    signal?: AbortSignal,
+  ): Promise<{ rows: LibraryRow[]; stale: boolean }>;
   link(materialsSpool: number, spool: SpoolbookSpool): Promise<void>;
   unlink(materialsSpool: number): Promise<void>;
 }
@@ -37,7 +39,11 @@ export const apiOn = (host: ModuleHost): Api => {
   return {
     status: (signal) => routes.readStatus({}, signal),
     spools: async (signal) => (await routes.listSpools({}, signal)).spools,
-    library: async (signal) => (await routes.readLibrary({}, signal)).rows,
+    library: async (signal) => {
+      const answer = await routes.readLibrary({}, signal);
+
+      return { rows: answer.rows, stale: answer.stale ?? false };
+    },
     link: async (materialsSpool, spool) => {
       await routes.putLink({
         path: { materials_spool: materialsSpool },
