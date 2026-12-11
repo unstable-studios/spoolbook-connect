@@ -708,3 +708,34 @@ func TestStatusSaysWhyItIsConverting(t *testing.T) {
 		t.Errorf("status = %+v", st)
 	}
 }
+
+// A module with no token yet has no host, and its status and page say what
+// to enter.
+func TestStatusAndPageSayWhatToSetUp(t *testing.T) {
+	t.Parallel()
+
+	kv := bridgekit.NewMemKV()
+	b := bridge.New(kv, nil, quiet, time.Now)
+	rt := &Routes{Links: b.Links, Outbox: b.Outbox, Jobs: b.Jobs, KV: kv, Spools: listSpools{}}
+	h := rt.Handler()
+
+	const why = "Enter a library token and the library ID in Settings. Nothing is sent until then."
+	rt.SetSetup(why)
+
+	var st Status
+	_ = json.Unmarshal(do(h, http.MethodGet, "/status", "", "").Body.Bytes(), &st)
+
+	if st.Setup != why || st.Spoolbook != "" {
+		t.Errorf("status = %+v", st)
+	}
+
+	page := do(h, http.MethodGet, "/page", "", "").Body.String()
+	if !strings.Contains(page, why) || strings.Contains(page, "Sends to") {
+		t.Errorf("page = %s", page)
+	}
+
+	rt.SetSetup("")
+	if w := do(h, http.MethodGet, "/status", "", ""); strings.Contains(w.Body.String(), `"setup"`) {
+		t.Errorf("status = %s", w.Body.String())
+	}
+}

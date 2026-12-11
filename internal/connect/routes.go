@@ -56,6 +56,9 @@ type Routes struct {
 	// converting is why the stored records aren't converted yet, empty for
 	// none.
 	converting atomic.Pointer[string]
+	// setup is what to fix in Settings before anything is sent, empty for
+	// none.
+	setup atomic.Pointer[string]
 
 	keyMu sync.Mutex
 	held  *formKeys
@@ -67,6 +70,19 @@ func (rt *Routes) SetConverting(why string) { rt.converting.Store(&why) }
 
 func (rt *Routes) convertingNow() string {
 	if p := rt.converting.Load(); p != nil {
+		return *p
+	}
+
+	return ""
+}
+
+// SetSetup sets what to fix in Settings before anything is sent, empty once
+// spoolbook takes the settings. The page and the status show it.
+func (rt *Routes) SetSetup(why string) { rt.setup.Store(&why) }
+
+// Setup is what to fix in Settings, empty for nothing.
+func (rt *Routes) Setup() string {
+	if p := rt.setup.Load(); p != nil {
 		return *p
 	}
 
@@ -442,6 +458,9 @@ func (rt *Routes) listSpools(w http.ResponseWriter, r *http.Request) {
 // Status is what the module is doing.
 type Status struct {
 	Spoolbook string `json:"spoolbook"`
+	// Setup is set while the settings keep anything from going: a token or
+	// library not entered yet, or one spoolbook refuses. It says what to fix.
+	Setup string `json:"setup,omitempty"`
 	// Paused is set while spoolbook refuses the setup (token, role, address):
 	// nothing goes until a send works or the settings change.
 	Paused *bridgekit.Pause `json:"paused,omitempty"`
@@ -471,7 +490,7 @@ func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
+	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Setup: rt.Setup(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
 }
 
 //go:embed page.html
@@ -481,6 +500,7 @@ var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
 
 type pageData struct {
 	Host    string
+	Setup   string
 	Rows    []SpoolRow
 	Pending int
 	Paused  *bridgekit.Pause
@@ -494,7 +514,7 @@ type pageData struct {
 const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func (rt *Routes) render(w http.ResponseWriter, r *http.Request, status int, notice, failure string) {
-	data := pageData{Host: rt.Host(), Notice: notice, Error: failure}
+	data := pageData{Host: rt.Host(), Setup: rt.Setup(), Notice: notice, Error: failure}
 
 	token, err := rt.formToken(r.Context(), routesapi.PrincipalOf(r))
 	if err != nil && data.Error == "" {

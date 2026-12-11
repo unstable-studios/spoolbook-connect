@@ -119,11 +119,21 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    Connect** in spoolbook's API tokens card to copy the library id and
    address:
 
-   | option | what |
-   | --- | --- |
-   | `token` | the token from step 1 (stored as a secret) |
-   | `library` | the library id |
-   | `spoolbook_url` | `https://spoolbook.unstablestudios.com` unless you run your own |
+   | option | what | default |
+   | --- | --- | --- |
+   | `token` | the token from step 1 (stored as a secret) | none |
+   | `library` | the library id | none |
+   | `spoolbook_url` | `https://spoolbook.unstablestudios.com` unless you run your own | `https://spoolbook.unstablestudios.com` |
+
+   None is required, so the module starts on a fresh install. Until
+   `token` and `library` are entered it sends nothing, and the links page and
+   `GET /status` (`setup`) say what to enter. Once they are, it asks
+   spoolbook whether it takes the token for that library, writing nothing.
+   A wrong token or library, an address that redirects, or one that isn't
+   spoolbook shows there the same way, until spoolbook takes the token. It
+   checks again within 5 minutes while spoolbook can't answer, and on the
+   pause schedule below while it refuses. Delivery doesn't wait for the
+   check: a refused token pauses the queue as under Delivery.
 
 3. **Link spools.** Open
    `/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/page`
@@ -143,8 +153,8 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    curl -H "Authorization: Bearer $PCL_TOKEN" $M/status
    ```
 
-   `GET /status` shows the updates waiting to go, each with its last error,
-   and the prints in progress.
+   `GET /status` shows what to fix in Settings (`setup`), the updates
+   waiting to go, each with its last error, and the prints in progress.
 
 ## Upgrading and downgrading
 
@@ -233,6 +243,19 @@ Not verified yet:
   the host keeps its own security headers and drops a module's, so those may
   never reach the browser. A proper settings tab (`ui.contributes.settings`)
   needs a browser bundle built against `@prusa/connect-ui`, a follow-up.
+- **Not-configured state in Connect.** Connect's Extensions page shows the
+  host's state for an instance (running, failed) and nothing a module writes:
+  the SDK's wire has no call for a module to report its own status
+  (`plugin.info`, `plugin.configure`, `plugin.ping` and `plugin.shutdown`
+  only). So a module with no token shows as running there, and what to
+  enter is on the links page, in `GET /status` and in the host's log for the
+  instance. Not yet seen on a real Connect install.
+- **The token check.** spoolbook has no route that only checks a token, so
+  the module sends a body of `null` to the spool write: spoolbook checks the
+  token before it reads the body and answers 400 `bad_request` without
+  writing. Only that answer counts as taken. If spoolbook ever reads the
+  body first, every token passes the check, and a wrong one is caught at the
+  first send as before (the queue pauses).
 - **Egress from an option.** `egress: option: spoolbook_url` is the declared
   form and parses; whether Connect enforces it at run time isn't known.
 - **Tool numbers.** As PrusaSlicer numbers filaments: `e` or `e.0` is tool
@@ -259,6 +282,8 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
   print's grams.
 - `internal/connect`: the record store, Materials' routes, the event
   dispatcher and this module's routes.
+- `internal/setup`: reads the settings and checks the token with spoolbook,
+  each problem as a sentence saying what to fix.
 - `pkg/spoolbook`: the HTTP client for spoolbook's token API.
 - `pkg/bridgekit`: what any spoolbook bridge shares: the store interface, the
   links, the outbox, the fixed print ids and `Migrate`, which converts records

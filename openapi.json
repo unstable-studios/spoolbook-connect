@@ -191,7 +191,7 @@
       "get": {
         "operationId": "read-status",
         "summary": "What the module is doing",
-        "description": "The spoolbook host it sends to, the updates waiting to go (with the last error of each) and the prints in progress.",
+        "description": "The spoolbook host it sends to, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.",
         "responses": {
           "200": {
             "description": "The status.",
@@ -207,7 +207,11 @@
                   "properties": {
                     "spoolbook": {
                       "type": "string",
-                      "description": "The spoolbook host."
+                      "description": "The spoolbook host, empty while the settings can't be read."
+                    },
+                    "setup": {
+                      "type": "string",
+                      "description": "What to fix in Settings before anything is sent: a token or library not entered yet, or one spoolbook refuses. Absent once spoolbook takes them."
                     },
                     "pending": {
                       "type": "array",

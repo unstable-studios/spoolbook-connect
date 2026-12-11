@@ -113,3 +113,39 @@ func TestOpenAPIIsWhatTheHostAccepts(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestTokenAndLibraryAreOptional: with either required, Connect refuses to
+// start a fresh install (RESOURCE_PLUGIN_SETTINGS) and shows only "Stopped:
+// start-error". Optional, the module starts and says what to enter.
+func TestTokenAndLibraryAreOptional(t *testing.T) {
+	t.Parallel()
+
+	raw, _ := os.ReadFile("module.yaml")
+	m, err := manifest.Parse("module.yaml", raw, yaml.Unmarshal)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]bool{}
+	for _, o := range m.Options {
+		if o.Required {
+			t.Errorf("option %s is required", o.Key)
+		}
+
+		if (o.Key == "token" || o.Key == "library") && o.Default != "" {
+			t.Errorf("option %s has a default", o.Key)
+		}
+
+		seen[o.Key] = true
+	}
+
+	if !seen["token"] || !seen["library"] {
+		t.Errorf("options = %v", seen)
+	}
+
+	// what the host sends for a fresh install: the defaults, nothing else
+	body, _ := json.Marshal(wirerpc.Settings{Config: mustJSON(t, map[string]string{"spoolbook_url": "https://spoolbook.unstablestudios.com"})})
+	if _, err := wirerpc.ReadSettings[Settings](body); err != nil {
+		t.Errorf("empty settings don't decode: %v", err)
+	}
+}

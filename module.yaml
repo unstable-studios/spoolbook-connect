@@ -46,9 +46,11 @@ options:
     summary: The spoolbook address to send to.
   - key: token
     type: secret
-    required: true
-    summary: A library token from spoolbook (Manage libraries, then Tokens).
+    summary: >-
+      A library token from spoolbook, under Manage libraries, then API
+      tokens. Nothing is sent until it's entered.
   - key: library
     type: string
-    required: true
-    summary: The spoolbook library id the token belongs to.
+    summary: >-
+      The spoolbook library ID the token belongs to. Nothing is sent until
+      it's entered.
