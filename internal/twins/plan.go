@@ -247,7 +247,7 @@ func Build(in Input) Plan {
 		if path, ok := in.Picks.Twins[m.ID]; ok && path == "" {
 			target := newTarget(m)
 			if d.Color != nil && d.Rung != match.Tag {
-				target = colorTarget(d.Color)
+				target = colorTarget(d.Color, m)
 			}
 
 			g := materialGroup(undecided, m)
@@ -358,7 +358,7 @@ func Build(in Input) Plan {
 
 		for _, m := range b.materials {
 			if !pairedM[m.ID] {
-				g.Actions = append(g.Actions, Action{Kind: AddToSpoolbook, Materials: m.ID, Rung: rungOf(ix, m.ID, in), Target: colorTarget(b.color)})
+				g.Actions = append(g.Actions, Action{Kind: AddToSpoolbook, Materials: m.ID, Rung: rungOf(ix, m.ID, in), Target: colorTarget(b.color, live[m.ID])})
 			}
 		}
 
@@ -478,8 +478,54 @@ func materialGroup(groups map[string]*Group, m MSpool) *Group {
 	return g
 }
 
-func colorTarget(c *match.Color) *spoolbook.CreateTarget {
-	return &spoolbook.CreateTarget{Color: c.Filament, Variant: c.ID}
+// colorTarget adds m to a color the library has. spoolbook needs the size
+// when the color has several: the one with m's package, else the smallest
+// that holds what m has left, else the largest.
+func colorTarget(c *match.Color, m MSpool) *spoolbook.CreateTarget {
+	t := &spoolbook.CreateTarget{Color: c.Filament, Variant: c.ID}
+	if len(c.Sizes) < 2 {
+		return t
+	}
+
+	t.Size = sizeFor(c.Sizes, m)
+
+	return t
+}
+
+func sizeFor(sizes []spoolbook.LibrarySize, m MSpool) string {
+	if m.PackageUUID != "" {
+		for _, z := range sizes {
+			if z.OPT != "" && strings.EqualFold(z.OPT, m.PackageUUID) {
+				return z.ID
+			}
+		}
+	}
+
+	var fits, largest *spoolbook.LibrarySize
+
+	for i := range sizes {
+		z := &sizes[i]
+		if z.NetWeight == nil {
+			continue
+		}
+
+		if largest == nil || *z.NetWeight > *largest.NetWeight {
+			largest = z
+		}
+
+		if *z.NetWeight >= m.Remaining && (fits == nil || *z.NetWeight < *fits.NetWeight) {
+			fits = z
+		}
+	}
+
+	switch {
+	case fits != nil:
+		return fits.ID
+	case largest != nil:
+		return largest.ID
+	}
+
+	return sizes[0].ID
 }
 
 // newTarget makes a spoolbook filament and color for a Materials spool:
