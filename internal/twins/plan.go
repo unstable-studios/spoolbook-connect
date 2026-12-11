@@ -40,7 +40,20 @@ const (
 	Merge Kind = "merge"
 	// Undecided waits on a person: no rule found the spool's color.
 	Undecided Kind = "undecided"
+	// Archive archives a Materials spool whose spoolbook twin was used up.
+	Archive Kind = "archive"
+	// Finish marks used up a spoolbook spool whose Materials twin was
+	// archived.
+	Finish Kind = "finish"
 )
+
+// Ends is whether each side of a link had ended (archived in Materials,
+// finished in spoolbook) when last seen. Only a side that newly ends is
+// carried to the other, so one brought back never flips again.
+type Ends struct {
+	Archived bool `json:"archived,omitempty"`
+	Finished bool `json:"finished,omitempty"`
+}
 
 // Action is one step of a plan.
 type Action struct {
@@ -110,6 +123,11 @@ type Plan struct {
 	// Unweighed lists the spoolbook spools with no amount left or weight to
 	// start a Materials twin from: they wait until weighed in spoolbook.
 	Unweighed []string `json:"unweighed,omitempty"`
+	// Gone lists the Materials spools whose spoolbook twin is no longer in
+	// the library (deleted, or its filament archived).
+	Gone []int64 `json:"gone,omitempty"`
+	// Ends is each link's ends as seen now, kept once the plan is made.
+	Ends map[int64]Ends `json:"-"`
 }
 
 // Count is how many actions of a kind the plan holds.
@@ -151,6 +169,9 @@ type Input struct {
 	// GTIN answers a catalogue package's GTIN; nil skips that rung.
 	GTIN  func(packageUUID string) string
 	Picks Picks
+	// Ends is each link's ends when last seen; a link not in it is only
+	// recorded, never acted on, the first time.
+	Ends map[int64]Ends
 }
 
 type bucket struct {
@@ -196,6 +217,8 @@ func Build(in Input) Plan {
 		c := &ix.Colors()[i]
 		colors[c.Key()] = c
 	}
+
+	ends(&plan, in, live, keyOf, colors)
 
 	bucketOf := func(c *match.Color) *bucket {
 		b, ok := buckets[c.Key()]
@@ -381,6 +404,7 @@ func Build(in Input) Plan {
 
 	slices.Sort(plan.Lost)
 	slices.Sort(plan.Unweighed)
+	slices.Sort(plan.Gone)
 	plan.Groups = slices.DeleteFunc(plan.Groups, func(g Group) bool { return len(g.Actions) == 0 })
 
 	for i := range plan.Groups {
@@ -601,4 +625,46 @@ func markedPath(notes string) (string, bool) {
 	}
 
 	return path, true
+}
+
+// ends plans what a link's newly ended side carries to the other.
+func ends(plan *Plan, in Input, live map[int64]MSpool, keyOf map[string]string, colors map[string]*match.Color) {
+	finished := map[string]bool{}
+	for _, f := range in.Library.Filaments {
+		for _, s := range f.Spools {
+			finished[f.ID+"/"+s.ID] = s.Finished != ""
+		}
+	}
+
+	plan.Ends = map[int64]Ends{}
+
+	for id, path := range in.Links {
+		m, ok := live[id]
+		if !ok {
+			continue
+		}
+
+		done, inLibrary := finished[path]
+		if !inLibrary {
+			plan.Gone = append(plan.Gone, id)
+			continue
+		}
+
+		now := Ends{Archived: m.Archived, Finished: done}
+		plan.Ends[id] = now
+
+		before, seen := in.Ends[id]
+		if !seen {
+			continue
+		}
+
+		switch {
+		case now.Finished && !before.Finished && !now.Archived:
+			g := groupFor(plan, colors, keyOf[path])
+			g.Actions = append(g.Actions, Action{Kind: Archive, Materials: id, Spoolbook: path})
+		case now.Archived && !before.Archived && !now.Finished:
+			g := groupFor(plan, colors, keyOf[path])
+			g.Actions = append(g.Actions, Action{Kind: Finish, Materials: id, Spoolbook: path})
+		}
+	}
 }

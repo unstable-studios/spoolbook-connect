@@ -604,3 +604,35 @@ func TestPendingDoesNotMoveAnUnreadableRecord(t *testing.T) {
 		t.Errorf("a read wrote bad/: %v", err)
 	}
 }
+
+func TestFinishedKeepsTheLatestPerSpool(t *testing.T) {
+	t.Parallel()
+
+	o, _, _ := newOutbox()
+	ctx := context.Background()
+
+	for _, f := range []bool{true, false, true} {
+		if err := o.Finished(ctx, linkTo("s1"), f); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := o.Finished(ctx, linkTo("s2"), true); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := o.Pending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) != 2 {
+		t.Fatalf("%d entries, want one per spool", len(entries))
+	}
+
+	for _, e := range entries {
+		if e.Body.Finished == nil || !*e.Body.Finished || e.Body.Remaining != nil {
+			t.Fatalf("entry %+v", e)
+		}
+	}
+}

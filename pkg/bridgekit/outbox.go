@@ -158,6 +158,13 @@ func remainingKey(spool spoolbook.Spool) string {
 
 func printKey(id string) string { return outboxPrefix + "p/" + id }
 
+// finishedKey is per spool: the latest says whether it is used up.
+func finishedKey(spool spoolbook.Spool) string {
+	sum := sha256.Sum256([]byte(spool.String()))
+
+	return outboxPrefix + "f/" + hex.EncodeToString(sum[:16])
+}
+
 // loadKey is per spool: where a spool went last wins over where it went
 // before.
 func loadKey(spool spoolbook.Spool) string {
@@ -216,6 +223,23 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 		e.MissingSince = older.MissingSince
 		e.NotBefore = later(e.NotBefore, older.NotBefore)
 	}
+
+	return PutJSON(ctx, o.kv, e.Key, e)
+}
+
+// Finished queues marking a spool used up (or back in stock). A newer one
+// for the same spool replaces one that hasn't gone yet.
+func (o *Outbox) Finished(ctx context.Context, spool spoolbook.Spool, finished bool) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	seq, err := o.nextSeq(ctx)
+	if err != nil {
+		return err
+	}
+
+	f := finished
+	e := Entry{Key: finishedKey(spool), Spool: spool, Body: spoolbook.Update{Finished: &f}, Seq: seq, NotBefore: o.now()}
 
 	return PutJSON(ctx, o.kv, e.Key, e)
 }

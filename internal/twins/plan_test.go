@@ -259,3 +259,63 @@ func TestAnUnweighedSpoolWaits(t *testing.T) {
 		t.Fatalf("plan %+v", p)
 	}
 }
+
+func TestEndsCarryOnlyANewlyEndedSide(t *testing.T) {
+	base := func(archived bool, finished string) Input {
+		return Input{
+			Library: spoolbook.Library{Filaments: []spoolbook.LibraryFilament{{
+				ID: "p/pla", Colors: []spoolbook.LibraryColor{{ID: "c"}},
+				Spools: []spoolbook.LibrarySpool{{ID: "1", Color: "c", Finished: finished}},
+			}}},
+			Materials: []MSpool{{Spool: match.Spool{ID: 5}, Archived: archived}},
+			Links:     map[int64]string{5: "p/pla/1"},
+		}
+	}
+
+	cases := []struct {
+		name     string
+		archived bool
+		finished string
+		before   *Ends
+		want     Kind
+	}{
+		{"first sight is only recorded", true, "", nil, ""},
+		{"used up in spoolbook archives", false, "2026-12-10", &Ends{}, Archive},
+		{"archived in Materials finishes", true, "", &Ends{}, Finish},
+		{"brought back in spoolbook stays as is", true, "", &Ends{Archived: true, Finished: true}, ""},
+		{"both ended", true, "2026-12-10", &Ends{}, ""},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := base(c.archived, c.finished)
+			if c.before != nil {
+				in.Ends = map[int64]Ends{5: *c.before}
+			}
+
+			p := Build(in)
+
+			var got Kind
+			for _, a := range actions(p) {
+				got = a.Kind
+			}
+
+			if got != c.want {
+				t.Fatalf("action %q, want %q", got, c.want)
+			}
+
+			if e := p.Ends[5]; e.Archived != c.archived || e.Finished != (c.finished != "") {
+				t.Fatalf("ends %+v", e)
+			}
+		})
+	}
+}
+
+func TestEndsCountATwinGoneFromTheLibrary(t *testing.T) {
+	in := shelf()
+	in.Links[11] = "prusament/pla/deleted"
+
+	if p := Build(in); !slices.Equal(p.Gone, []int64{11}) {
+		t.Fatalf("gone %v", p.Gone)
+	}
+}

@@ -103,6 +103,8 @@ type Update struct {
 	Print     *Print    `json:"print,omitempty"`
 	Loaded    *Loaded   `json:"loaded,omitempty"`
 	Unloaded  *Unloaded `json:"unloaded,omitempty"`
+	// Finished true marks the spool used up now; false brings it back.
+	Finished *bool `json:"finished,omitempty"`
 }
 
 // Result is what a successful write answers.
