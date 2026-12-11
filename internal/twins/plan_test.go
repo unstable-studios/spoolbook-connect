@@ -280,10 +280,11 @@ func TestEndsCarryOnlyANewlyEndedSide(t *testing.T) {
 		want     Kind
 	}{
 		{"first sight is only recorded", true, "", nil, ""},
-		{"used up in spoolbook archives", false, "2026-12-10", &Ends{}, Archive},
-		{"archived in Materials finishes", true, "", &Ends{}, Finish},
-		{"brought back in spoolbook stays as is", true, "", &Ends{Archived: true, Finished: true}, ""},
-		{"both ended", true, "2026-12-10", &Ends{}, ""},
+		{"used up in spoolbook archives", false, "2026-12-10", &Ends{Path: "p/pla/1"}, Archive},
+		{"archived in Materials finishes", true, "", &Ends{Path: "p/pla/1"}, Finish},
+		{"brought back in spoolbook stays as is", true, "", &Ends{Archived: true, Finished: true, Path: "p/pla/1"}, ""},
+		{"both ended", true, "2026-12-10", &Ends{Path: "p/pla/1"}, ""},
+		{"ends seen for another link are first sight", false, "2026-12-10", &Ends{Path: "p/pla/9"}, ""},
 	}
 
 	for _, c := range cases {

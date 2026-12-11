@@ -53,6 +53,9 @@ const (
 type Ends struct {
 	Archived bool `json:"archived,omitempty"`
 	Finished bool `json:"finished,omitempty"`
+	// Path is the spoolbook spool the link pointed at: ends seen for
+	// another link don't carry.
+	Path string `json:"path"`
 }
 
 // Action is one step of a plan.
@@ -650,12 +653,12 @@ func ends(plan *Plan, in Input, live map[int64]MSpool, keyOf map[string]string, 
 			continue
 		}
 
-		now := Ends{Archived: m.Archived, Finished: done}
+		now := Ends{Archived: m.Archived, Finished: done, Path: path}
 		plan.Ends[id] = now
 
 		before, seen := in.Ends[id]
-		if !seen {
-			continue
+		if !seen || before.Path != path {
+			continue // a new link: what it is now is where it starts
 		}
 
 		switch {

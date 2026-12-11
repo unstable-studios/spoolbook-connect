@@ -523,7 +523,7 @@ func (r *Runner) KeepEnds(ctx context.Context, plan Plan, before map[int64]Ends,
 		for _, g := range plan.Groups {
 			for _, a := range g.Actions {
 				if a.Materials == id && (a.Kind == Archive || a.Kind == Finish) {
-					now = Ends{Archived: true, Finished: true}
+					now = Ends{Archived: true, Finished: true, Path: now.Path}
 				}
 			}
 		}
