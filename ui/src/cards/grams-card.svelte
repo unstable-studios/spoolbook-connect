@@ -7,7 +7,7 @@
   import { Button, Skeleton, TilePanel } from '@prusa/connect-ui/primitives';
   import { moduleIcon, type CardProps } from '@prusa/connect-ui/slots';
 
-  import { apiOn, refusalCode, type LibraryRow } from '../api';
+  import { apiOn, refusalCode, refusalTitle, type LibraryRow } from '../api';
   import { heldHost } from '../host';
   import { tally } from './grams';
 
@@ -21,6 +21,8 @@
   let rows = $state<LibraryRow[] | undefined>(undefined);
   let stale = $state(false);
   let problem = $state<'not-set-up' | 'unread' | undefined>(undefined);
+  /** What to set up, as the module says it. */
+  let setUp = $state('');
   let reading = $state(false);
 
   const read = async () => {
@@ -31,10 +33,12 @@
       stale = answer.stale;
       problem = undefined;
     } catch (err) {
-      problem =
-        refusalCode(err) === 'spoolbook-connect/not-set-up'
-          ? 'not-set-up'
-          : 'unread';
+      if (refusalCode(err) === 'spoolbook-connect/not-set-up') {
+        problem = 'not-set-up';
+        setUp = refusalTitle(err) ?? t('spoolbook.cards.grams.notSetUp');
+      } else {
+        problem = 'unread';
+      }
     } finally {
       reading = false;
     }
@@ -53,11 +57,8 @@
 <TilePanel
   {title}
   fallback={t('spoolbook.cards.grams.heading')}
-  subline={counted && counted.spools > 0
-    ? t('spoolbook.cards.grams.total', {
-        grams: Math.round(counted.grams),
-        count: counted.spools,
-      })
+  subline={counted && counted.materials.length > 0
+    ? t('spoolbook.cards.grams.total', { grams: counted.grams })
     : undefined}
 >
   {#snippet trailing()}
@@ -73,9 +74,7 @@
   {/snippet}
 
   {#if problem === 'not-set-up'}
-    <p class="text-sm text-muted-foreground">
-      {t('spoolbook.cards.grams.notSetUp')}
-    </p>
+    <p class="text-sm text-muted-foreground">{setUp}</p>
   {:else if problem === 'unread' && counted === undefined}
     <div class="flex flex-col items-start gap-1">
       <p class="text-sm">{t('spoolbook.cards.grams.unread')}</p>
@@ -91,10 +90,17 @@
     />
   {:else if counted.materials.length === 0}
     <p class="text-sm text-muted-foreground">
-      {t('spoolbook.cards.grams.empty')}
+      {rows?.length === 0
+        ? t('spoolbook.cards.grams.empty')
+        : t('spoolbook.cards.grams.usedUp')}
     </p>
   {:else}
-    <div class="flex min-h-0 flex-col gap-2 overflow-y-auto">
+    {#if stale}
+      <p class="shrink-0 text-xs text-muted-foreground">
+        {t('spoolbook.cards.grams.stale')}
+      </p>
+    {/if}
+    <div class="flex min-h-0 flex-col overflow-y-auto">
       <ul class="flex flex-col gap-2">
         {#each counted.materials as line (line.material.toLowerCase())}
           <li class="flex flex-col gap-1" data-part="material">
@@ -105,7 +111,9 @@
                   : line.material}
               </span>
               <span class="shrink-0 tabular-nums">
-                {t('spoolbook.grams', { grams: Math.round(line.grams) })}
+                {line.weighed > 0
+                  ? t('spoolbook.grams', { grams: line.grams })
+                  : t('spoolbook.cards.grams.noWeight')}
                 {#if wide}
                   <span class="text-muted-foreground">
                     · {t('spoolbook.cards.grams.spools', {
@@ -124,11 +132,6 @@
           </li>
         {/each}
       </ul>
-      {#if stale}
-        <p class="text-xs text-muted-foreground">
-          {t('spoolbook.cards.grams.stale')}
-        </p>
-      {/if}
     </div>
   {/if}
 </TilePanel>

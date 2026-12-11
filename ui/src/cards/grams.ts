@@ -5,17 +5,19 @@ import type { LibraryRow } from '../api';
 export interface MaterialGrams {
   /** The material as spoolbook names it, such as PLA. Empty when unnamed. */
   readonly material: string;
-  /** Grams left on its spools that have a weight. */
+  /** Grams left on its weighed spools, rounded to the gram. */
   readonly grams: number;
   /** Its spools not used up, weighed or not. */
   readonly spools: number;
+  /** Of those, the ones with a weight. */
+  readonly weighed: number;
 }
 
 export interface Tally {
   /** The materials, most grams first. */
   readonly materials: readonly MaterialGrams[];
+  /** The materials' grams added up, so the total is what the lines show. */
   readonly grams: number;
-  readonly spools: number;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface Tally {
 export const tally = (rows: readonly LibraryRow[]): Tally => {
   const byKey = new Map<
     string,
-    { material: string; grams: number; spools: number }
+    { material: string; grams: number; spools: number; weighed: number }
   >();
 
   for (const row of rows) {
@@ -34,23 +36,32 @@ export const tally = (rows: readonly LibraryRow[]): Tally => {
 
     const material = row.material.trim();
     const key = material.toLowerCase();
-    const line = byKey.get(key) ?? { material, grams: 0, spools: 0 };
-    line.grams += Math.max(row.remaining ?? 0, 0);
+    const line = byKey.get(key) ?? {
+      material,
+      grams: 0,
+      spools: 0,
+      weighed: 0,
+    };
     line.spools += 1;
+    if (row.remaining !== undefined) {
+      line.grams += Math.max(row.remaining, 0);
+      line.weighed += 1;
+    }
     byKey.set(key, line);
   }
 
-  const materials = [...byKey.values()].sort(
-    (a, b) =>
-      b.grams - a.grams ||
-      // the unnamed material last among equals
-      Number(a.material === '') - Number(b.material === '') ||
-      a.material.localeCompare(b.material),
-  );
+  const materials = [...byKey.values()]
+    .map((line) => ({ ...line, grams: Math.round(line.grams) }))
+    .sort(
+      (a, b) =>
+        b.grams - a.grams ||
+        // the unnamed material last among equals
+        Number(a.material === '') - Number(b.material === '') ||
+        a.material.localeCompare(b.material),
+    );
 
   return {
     materials,
     grams: materials.reduce((sum, m) => sum + m.grams, 0),
-    spools: materials.reduce((sum, m) => sum + m.spools, 0),
   };
 };

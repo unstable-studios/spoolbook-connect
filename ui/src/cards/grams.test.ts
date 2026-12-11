@@ -30,11 +30,10 @@ describe('grams by material', () => {
     ]);
 
     expect(got.materials).toEqual([
-      { material: 'PLA', grams: 1100.5, spools: 3 },
-      { material: 'PETG', grams: 900, spools: 1 },
+      { material: 'PLA', grams: 1101, spools: 3, weighed: 3 },
+      { material: 'PETG', grams: 900, spools: 1, weighed: 1 },
     ]);
-    expect(got.grams).toBe(2000.5);
-    expect(got.spools).toBe(4);
+    expect(got.grams).toBe(2001);
   });
 
   it('leaves out used-up spools, and counts unweighed ones without grams', () => {
@@ -46,13 +45,20 @@ describe('grams by material', () => {
     ]);
 
     expect(got.materials).toEqual([
-      { material: 'PLA', grams: 640, spools: 1 },
-      { material: '', grams: 200, spools: 1 },
-      { material: 'ASA', grams: 0, spools: 1 },
+      { material: 'PLA', grams: 640, spools: 1, weighed: 1 },
+      { material: '', grams: 200, spools: 1, weighed: 1 },
+      { material: 'ASA', grams: 0, spools: 1, weighed: 0 },
     ]);
   });
 
+  it('adds what the lines show, each rounded to the gram', () => {
+    const got = tally([row('1', 'PLA', 0.4), row('2', 'PETG', 0.4)]);
+
+    expect(got.materials.map((m) => m.grams)).toEqual([0, 0]);
+    expect(got.grams).toBe(0);
+  });
+
   it('counts nothing in an empty library', () => {
-    expect(tally([])).toEqual({ materials: [], grams: 0, spools: 0 });
+    expect(tally([])).toEqual({ materials: [], grams: 0 });
   });
 });

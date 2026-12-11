@@ -230,8 +230,8 @@ or later, Node 22 and pnpm 11).
    same as JSON. It reads Materials, not spoolbook.
 
 5. **On a dashboard.** Add the **Filament left** card: the grams left in the
-   library by material, over the spools not used up, from the same
-   once-a-minute read as the Spools page.
+   library by material, over the spools not used up. It reads the library
+   when the dashboard opens, from the cache the Spools page reads.
 
 ## Upgrading and downgrading
 

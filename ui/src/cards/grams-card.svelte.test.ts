@@ -64,9 +64,7 @@ describe('the grams card', () => {
     const stub = await placed([LIBRARY]);
 
     await expect.element(page.getByText('Filament left')).toBeInTheDocument();
-    await expect
-      .element(page.getByText('2,540 g in 3 spools'))
-      .toBeInTheDocument();
+    await expect.element(page.getByText('2,540 g total')).toBeInTheDocument();
     await expect
       .element(line('PLA'))
       .toHaveTextContent('PLA 1,640 g · 2 spools');
@@ -89,7 +87,7 @@ describe('the grams card', () => {
     expect(page.getByRole('link').elements()).toHaveLength(0);
   });
 
-  it('says what to do before a library is paired', async () => {
+  it('says what to set up, as the module says it', async () => {
     await placed([
       {
         status: 409,
@@ -103,7 +101,7 @@ describe('the grams card', () => {
     ]);
 
     await expect
-      .element(page.getByText('Pair with spoolbook on the Connection tab.'))
+      .element(page.getByText('Enter a library token.'))
       .toBeInTheDocument();
   });
 
@@ -138,7 +136,27 @@ describe('the grams card', () => {
         body: { revision: 1, rows: [spool('d', 'PLA', 0, '2026-12-01')] },
       },
     ]);
-    await expect.element(page.getByText('No spools left')).toBeInTheDocument();
+    await expect
+      .element(page.getByText('Every spool used up'))
+      .toBeInTheDocument();
+  });
+
+  it('says when the library has no spools', async () => {
+    await placed([{ status: 200, body: { revision: 1, rows: [] } }]);
+    await expect.element(page.getByText('No spools yet')).toBeInTheDocument();
+  });
+
+  it('says a material has no weight rather than 0 g', async () => {
+    await placed([
+      {
+        status: 200,
+        body: { revision: 1, rows: [spool('a', 'PLA', 5), spool('b', 'ASA')] },
+      },
+    ]);
+    await expect
+      .element(line('ASA'))
+      .toHaveTextContent('ASA No weight · 1 spool');
+    await expect.element(page.getByText('5 g total')).toBeInTheDocument();
   });
 
   it('marks a library from an old read', async () => {
@@ -149,7 +167,11 @@ describe('the grams card', () => {
       },
     ]);
     await expect
-      .element(page.getByText("From spoolbook's last answer"))
+      .element(
+        page.getByText(
+          "spoolbook isn't answering. Grams are from its last answer.",
+        ),
+      )
       .toBeInTheDocument();
   });
 });
