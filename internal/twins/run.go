@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -829,4 +831,72 @@ func (r *Runner) client() Spoolbook {
 	defer r.spoolbookMu.RUnlock()
 
 	return r.spoolbook
+}
+
+// ErrLinked is a Materials spool that already has a spoolbook twin.
+var ErrLinked = errors.New("twins: the spool is already linked")
+
+// ErrNotFree is a Materials spool the plan wouldn't add to spoolbook: gone
+// from stock, or archived.
+var ErrNotFree = errors.New("twins: the spool isn't in stock")
+
+// CreateError is spoolbook's answer when it didn't make the twin.
+type CreateError struct{ Reason string }
+
+func (e *CreateError) Error() string { return "twins: spoolbook didn't add the spool: " + e.Reason }
+
+// Create makes the spoolbook twin of one Materials spool and links it, as a
+// sync does for a spool picked to be added: the plan's own target (its
+// color when one matched, else what Materials knows of it). It answers the
+// new spool's path. The person's picks aren't changed.
+func (r *Runner) Create(ctx context.Context, lib spoolbook.Library, id int64) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	in, err := r.Input(ctx, lib)
+	if err != nil {
+		return "", err
+	}
+
+	if _, ok := in.Links[id]; ok {
+		return "", ErrLinked
+	}
+
+	if m, ok := spoolIn(in.Materials, id); !ok || m.Archived {
+		return "", ErrNotFree
+	}
+
+	// pick it to be added, for this plan only
+	in.Picks.Twins = maps.Clone(in.Picks.Twins)
+	if in.Picks.Twins == nil {
+		in.Picks.Twins = map[int64]string{}
+	}
+	in.Picks.Twins[id] = ""
+	in.Picks.Skip = slices.DeleteFunc(slices.Clone(in.Picks.Skip), func(k string) bool {
+		return k == "m/"+strconv.FormatInt(id, 10)
+	})
+
+	var add *Action
+	for _, g := range Build(in).Groups {
+		for i, a := range g.Actions {
+			if a.Kind == AddToSpoolbook && a.Materials == id {
+				add = &g.Actions[i]
+			}
+		}
+	}
+	if add == nil {
+		return "", ErrNotFree
+	}
+
+	rep := r.addToSpoolbook(ctx, []Action{*add}, in.Materials)
+	if len(rep.Failed) > 0 {
+		return "", &CreateError{Reason: rep.Failed[0].Reason}
+	}
+
+	link, err := r.Links.Get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+
+	return link.Spool.String(), nil
 }

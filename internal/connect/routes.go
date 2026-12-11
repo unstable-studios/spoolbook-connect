@@ -14,9 +14,12 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
@@ -246,6 +249,7 @@ func (rt *Routes) Handler() http.Handler {
 	mux.HandleFunc("DELETE /links/{materials_spool}", rt.guarded(rt.deleteLink))
 	mux.HandleFunc("GET /token", rt.token)
 	mux.HandleFunc("GET /spools", rt.listSpools)
+	mux.HandleFunc("POST /spools/{materials_spool}/create", rt.guarded(rt.createSpool))
 	mux.HandleFunc("GET /status", rt.status)
 	mux.HandleFunc("GET /library", rt.library)
 	mux.HandleFunc("GET /printers/{device_id}/tools", rt.printerTools)
@@ -399,6 +403,86 @@ func (rt *Routes) deleteLink(w http.ResponseWriter, r *http.Request) {
 		rt.relinked(r.Context(), id, before)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// createSpool adds a Materials spool to spoolbook as a sync would, and
+// links it.
+func (rt *Routes) createSpool(w http.ResponseWriter, r *http.Request) {
+	id, err := rt.Links.ParseID(r.PathValue("materials_spool"))
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "spool", "Give a Materials spool id.")
+		return
+	}
+
+	if rt.Twins == nil {
+		refuse(w, http.StatusServiceUnavailable, "starting", "Starting. Try again in a moment.")
+		return
+	}
+
+	// a create from an old read could add a spool spoolbook already has
+	lib, stale, err := rt.readLibrary(r.Context())
+
+	switch {
+	case err == errNotSetUp:
+		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
+		return
+	case err != nil || stale:
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")
+		return
+	}
+
+	before := rt.linkOf(r.Context(), id)
+	_, err = rt.Twins.Create(r.Context(), *lib, id)
+
+	var refused *twins.CreateError
+
+	switch {
+	case errors.Is(err, twins.ErrLinked):
+		refuse(w, http.StatusConflict, "linked", "This spool is linked already.")
+		return
+	case errors.Is(err, twins.ErrNotFree):
+		refuse(w, http.StatusConflict, "not-free", "This spool isn't in stock in Materials.")
+		return
+	case errors.As(err, &refused):
+		rt.log().Warn("spoolbook didn't add the spool", "spool", id, "reason", refused.Reason)
+		refuse(w, http.StatusBadGateway, "create", sentence(refused.Reason))
+		return
+	case err != nil:
+		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
+		refuse(w, http.StatusBadGateway, "materials", "Can't read the spools from Materials. Try again.")
+		return
+	}
+
+	// the library has a spool more: the next read asks spoolbook
+	rt.lib.mu.Lock()
+	rt.lib.read = time.Time{}
+	rt.lib.mu.Unlock()
+
+	rt.relinked(r.Context(), id, before)
+
+	link, err := rt.Links.Get(r.Context(), id)
+	if err != nil {
+		refuse(w, http.StatusBadGateway, "store", "Connect couldn't read the new link. Reload the page.")
+		return
+	}
+
+	answer(w, http.StatusOK, link)
+}
+
+// sentence makes a reason read as one: a capital first and a period last.
+func sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "Spoolbook didn't say why. Try again."
+	}
+
+	r, n := utf8.DecodeRuneInString(s)
+	s = string(unicode.ToUpper(r)) + s[n:]
+	if !strings.ContainsAny(s[len(s)-1:], ".!?") {
+		s += "."
+	}
+
+	return s
 }
 
 // linkOf is a Materials spool's link, nil for none or an unreadable one.

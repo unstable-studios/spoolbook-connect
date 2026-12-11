@@ -1536,6 +1536,97 @@
         }
       }
     },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools/{materials_spool}/create": {
+      "post": {
+        "operationId": "create-spool",
+        "summary": "Add a spool to Spoolbook",
+        "description": "Adds a Materials spool with no link to Spoolbook, as a sync adds a spool picked to be added, and links it. The picks aren't changed. Takes an empty JSON body and the caller's token.",
+        "parameters": [
+          {
+            "name": "materials_spool",
+            "in": "path",
+            "required": true,
+            "description": "The Materials spool id.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "An empty JSON object. A JSON body is what a form on another site can't send.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/linked, /not-free or /not-set-up: the spool is linked already, isn't in stock, or no library is connected.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/create, /spoolbook or /materials: Spoolbook didn't add the spool (its reason is the title), or Spoolbook or Materials can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status": {
       "get": {
         "operationId": "read-status",

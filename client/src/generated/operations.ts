@@ -8,6 +8,7 @@ import type { operations } from "./module-api.js";
 export const operationTable = {
   "apply-plan": { id: "apply-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply", body: "application/json", response: "json", anonymous: false },
   "cancel-pairing": { id: "cancel-pairing", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", response: "none", anonymous: false },
+  "create-spool": { id: "create-spool", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools/{materials_spool}/create", body: "application/json", response: "json", anonymous: false },
   "delete-link": { id: "delete-link", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", response: "none", anonymous: false },
   "disconnect": { id: "disconnect", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect", body: "application/json", response: "none", anonymous: false },
   "dismiss-plan": { id: "dismiss-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss", body: "application/json", response: "none", anonymous: false },
@@ -51,6 +52,20 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<void>;
+
+  /**
+   * POST /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools/{materials_spool}/create
+   *
+   * Add a spool to Spoolbook
+   */
+  createSpool(
+    request: {
+      path: operations["create-spool"]["parameters"]["path"];
+      query: operations["create-spool"]["parameters"]["query"];
+      body: NonNullable<operations["create-spool"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["create-spool"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * DELETE /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}
@@ -229,6 +244,7 @@ export function bindOperations(transport: Transport): Operations {
   return {
     applyPlan: (request, signal) => transport.call(operationTable["apply-plan"], request, signal),
     cancelPairing: (request, signal) => transport.call(operationTable["cancel-pairing"], request, signal),
+    createSpool: (request, signal) => transport.call(operationTable["create-spool"], request, signal),
     deleteLink: (request, signal) => transport.call(operationTable["delete-link"], request, signal),
     disconnect: (request, signal) => transport.call(operationTable["disconnect"], request, signal),
     dismissPlan: (request, signal) => transport.call(operationTable["dismiss-plan"], request, signal),

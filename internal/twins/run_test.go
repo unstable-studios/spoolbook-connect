@@ -541,3 +541,49 @@ func TestSyncFinishesInSpoolbookWhenArchivedInMaterials(t *testing.T) {
 		t.Fatalf("finished %v, want once", finished)
 	}
 }
+
+func TestCreateAddsOneSpoolAsTheSyncWould(t *testing.T) {
+	ctx := context.Background()
+	stock := []MSpool{
+		{Spool: match.Spool{ID: 1, UUID: "u-1", Remaining: 640, MaterialSource: "catalogue", MaterialUUID: "opt-x", PackageUUID: "pkg-x"}},
+		{Spool: match.Spool{ID: 2, UUID: "u-2", MaterialSource: "catalogue", MaterialUUID: "opt-y"}},
+		{Spool: match.Spool{ID: 3, UUID: "u-3"}, Archived: true},
+	}
+	sb := &fakeSpoolbook{refuse: map[string]bool{"materials/u-2": true}}
+	r, links := runner(&fakeMaterials{stock: stock})
+	r.Use(sb)
+
+	path, err := r.Create(ctx, spoolbook.Library{}, 1)
+	if err != nil || path != "made/materials-u-1/1" {
+		t.Fatalf("create: %q %v", path, err)
+	}
+
+	sent := sb.requests[0]
+	if len(sb.requests) != 1 || len(sent) != 1 || sent[0].Target.OPT != "opt-x" || sent[0].Target.Package != "pkg-x" || *sent[0].Remaining != 640 {
+		t.Fatalf("sent %+v", sb.requests)
+	}
+
+	if l, err := links.Get(ctx, 1); err != nil || l.Spool.String() != path {
+		t.Fatalf("link %+v %v", l, err)
+	}
+
+	if _, err := r.Create(ctx, spoolbook.Library{}, 1); !errors.Is(err, ErrLinked) {
+		t.Fatalf("again: %v", err)
+	}
+
+	var refused *CreateError
+	if _, err := r.Create(ctx, spoolbook.Library{}, 2); !errors.As(err, &refused) || refused.Reason != "No such color" {
+		t.Fatalf("refused: %v", err)
+	}
+
+	for _, id := range []int64{3, 9} {
+		if _, err := r.Create(ctx, spoolbook.Library{}, id); !errors.Is(err, ErrNotFree) {
+			t.Fatalf("spool %d: %v", id, err)
+		}
+	}
+
+	// the picks are the person's: a create leaves them as they were
+	if s, err := r.State(ctx); err != nil || len(s.Picks.Twins) != 0 {
+		t.Fatalf("picks %+v %v", s.Picks, err)
+	}
+}

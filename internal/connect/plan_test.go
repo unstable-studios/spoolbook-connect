@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/match"
 	"github.com/unstable-studios/spoolbook-connect/internal/twins"
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
@@ -150,5 +152,72 @@ func TestPicksDismissAndApply(t *testing.T) {
 
 	if after.Review || after.Dismissed || after.Plan.Linked != 1 {
 		t.Fatalf("after apply %+v", after)
+	}
+}
+
+// makes is a spoolbook that adds every spool, or refuses with a title.
+type makes struct {
+	sent   []spoolbook.CreateSpool
+	refuse string
+}
+
+func (m *makes) Create(_ context.Context, spools []spoolbook.CreateSpool) (spoolbook.CreateResult, error) {
+	m.sent = append(m.sent, spools...)
+
+	var res spoolbook.CreateResult
+	for _, c := range spools {
+		made := spoolbook.Created{Key: c.Key, Created: true, Path: "prusament/pla/new"}
+		if m.refuse != "" {
+			made = spoolbook.Created{Key: c.Key, Error: &struct {
+				Code  string `json:"code"`
+				Title string `json:"title"`
+			}{"invalid", m.refuse}}
+		}
+
+		res.Spools = append(res.Spools, made)
+	}
+
+	return res, nil
+}
+
+func TestCreateSpoolRoute(t *testing.T) {
+	t.Parallel()
+
+	rt, h, q := planRoutes(t)
+	j := "application/json"
+	rt.Twins.Materials.(*stockOnly).stock[0].UUID = "u-1"
+	sb := &makes{refuse: "Can't add a gradient yet"}
+	rt.Twins.Use(sb)
+
+	if w := do(h, http.MethodPost, "/spools/1/create", j, "{}"); w.Code != http.StatusForbidden {
+		t.Fatalf("without the token: %d", w.Code)
+	}
+
+	w := do(h, http.MethodPost, "/spools/1/create"+q, j, "{}")
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "Can't add a gradient yet.") {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+
+	sb.refuse = ""
+	w = do(h, http.MethodPost, "/spools/1/create"+q, j, "{}")
+
+	var link bridgekit.Link
+	_ = json.Unmarshal(w.Body.Bytes(), &link)
+
+	if w.Code != http.StatusOK || link.OutsideSpool != 1 || link.Spool.String() != "prusament/pla/new" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+
+	// the color the plan matched, as a sync would send it
+	if got := sb.sent[len(sb.sent)-1].Target; got.Color != "prusament/pla" || got.Variant != "galaxy-black" {
+		t.Fatalf("target %+v", got)
+	}
+
+	if w := do(h, http.MethodPost, "/spools/1/create"+q, j, "{}"); w.Code != http.StatusConflict {
+		t.Fatalf("again: %d", w.Code)
+	}
+
+	if w := do(h, http.MethodPost, "/spools/7/create"+q, j, "{}"); w.Code != http.StatusConflict {
+		t.Fatalf("not in stock: %d", w.Code)
 	}
 }

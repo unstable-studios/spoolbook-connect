@@ -256,6 +256,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools/{materials_spool}/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a spool to Spoolbook
+         * @description Adds a Materials spool with no link to Spoolbook, as a sync adds a spool picked to be added, and links it. The picks aren't changed. Takes an empty JSON body and the caller's token.
+         */
+        post: operations["create-spool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status": {
         parameters: {
             query?: never;
@@ -1220,6 +1240,73 @@ export interface operations {
                     "application/json": {
                         spools: components["schemas"]["SpoolRow"][];
                     };
+                };
+            };
+            /** @description Refused, with a code and a title. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-spool": {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path: {
+                /** @description The Materials spool id. */
+                materials_spool: number;
+            };
+            cookie?: never;
+        };
+        /** @description An empty JSON object. A JSON body is what a form on another site can't send. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Empty"];
+            };
+        };
+        responses: {
+            /** @description The new link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Link"];
+                };
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/linked, /not-free or /not-set-up: the spool is linked already, isn't in stock, or no library is connected. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/create, /spoolbook or /materials: Spoolbook didn't add the spool (its reason is the title), or Spoolbook or Materials can't be read. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Refused, with a code and a title. */
