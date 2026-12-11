@@ -110,7 +110,7 @@ func TestProbe(t *testing.T) {
 		{"wrong token, then right", []error{&spoolbook.Error{Class: spoolbook.Pause, Status: 401}, nil}, true, []string{Refused, ""}},
 		{"forbidden", []error{&spoolbook.Error{Class: spoolbook.Pause, Status: 403}, nil}, true, []string{Refused, ""}},
 		{"moved", []error{&spoolbook.Error{Class: spoolbook.Pause, Status: 301, Location: "https://new.example/"}, nil},
-			true, []string{"spoolbook moved to https://new.example/. Set Spoolbook url to that address in Settings.", ""}},
+			true, []string{"Spoolbook moved to https://new.example/. Enter that address as Spoolbook address in Settings.", ""}},
 		{"not spoolbook", []error{&spoolbook.Error{Class: spoolbook.Permanent, Status: 404}, nil}, true, []string{NotSpoolbook, ""}},
 		{"down, then up", []error{unreachable, unreachable, nil}, true, []string{Unreachable, Unreachable, ""}},
 	} {

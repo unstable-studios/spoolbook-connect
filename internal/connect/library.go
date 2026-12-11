@@ -266,7 +266,7 @@ func (rt *Routes) library(w http.ResponseWriter, r *http.Request) {
 	case err == errNotSetUp:
 		refuse(w, http.StatusConflict, "not-set-up", "Enter a library token and the library ID in Settings.")
 	case err != nil:
-		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from spoolbook. Try again in a minute.")
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")
 	default:
 		answer(w, http.StatusOK, LibraryAnswer{Revision: lib.Revision, Rows: LibraryRows(*lib), Stale: stale})
 

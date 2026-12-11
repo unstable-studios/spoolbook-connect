@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-spoolbook-connect: a Prusa Connect Local module (Go) that keeps spoolbook's
+spoolbook-connect: a Prusa Connect Local module (Go) that keeps Spoolbook's
 spools in step with Connect's Materials extension. Design:
 `unstable-studios/spoolbook` `docs/spikes/prusa-connect-local.md`, issue
 unstable-studios/spoolbook#239.
@@ -21,13 +21,13 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
 
 - `main.go`: SDK glue only (handshake, `plugin.configure`, the event stream,
   routes). Keep logic out of it.
-- `internal/bridge`: Connect's events to spoolbook updates, and settling a
+- `internal/bridge`: Connect's events to Spoolbook updates, and settling a
   print's grams (that logic stays here, not shared). No SDK imports; tested
   with `bridgekit.MemKV` and fakes.
 - `internal/connect`: the SDK adapters (record store, Materials'
   `routes.call`, the event dispatcher, this module's routes, and the
   library read for the Spools page).
-- `internal/match`: which spoolbook color a Materials spool is (tag, OPT
+- `internal/match`: which Spoolbook color a Materials spool is (tag, OPT
   material, OPT package, GTIN, then brand, type and one near color), and
   which spool is its twin (closest amount left). Never guesses; no SDK imports.
 - `internal/twins`: the plan (every spool on one side gets a twin on the
@@ -38,11 +38,11 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
   Spools page); Review later only hides the review. A
   Materials create carries `spoolbook: <path>` as its first notes line, so a
   lost answer is found, not made twice. No SDK imports.
-- `internal/pairing`: pairing with a library by code (spoolbook's device
+- `internal/pairing`: pairing with a library by code (Spoolbook's device
   pairing), keeping the token in the store, and disconnecting (revoking the
   token, retried). Options win when set. No SDK imports.
 - `internal/setup`: the settings to a client, or a sentence saying what to
-  fix; and the token check with spoolbook. No SDK imports.
+  fix; and the token check with Spoolbook. No SDK imports.
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,
   `MemKV`), links, the outbox, `PrintID`, and `Migrate`, which rewrites records
   an older release stored (run on every start, before anything reads them; a

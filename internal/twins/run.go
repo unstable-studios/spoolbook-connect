@@ -201,7 +201,7 @@ func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
 	case Archive:
 		archived, reason := true, "consumed"
 		if err := r.Materials.Patch(ctx, a.Materials, Patch{Archived: &archived, Reason: &reason}); err != nil {
-			return fmt.Errorf("archive spool %d, used up in spoolbook: %w", a.Materials, err)
+			return fmt.Errorf("archive spool %d, used up in Spoolbook: %w", a.Materials, err)
 		}
 
 		return nil
@@ -212,7 +212,7 @@ func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
 		}
 
 		if r.Finish == nil {
-			return errors.New("not connected to spoolbook")
+			return errors.New("not connected to Spoolbook")
 		}
 
 		return r.Finish(ctx, s)
@@ -224,7 +224,7 @@ func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
 func parsePath(path string) (spoolbook.Spool, error) {
 	parts := strings.Split(path, "/")
 	if len(parts) != 3 {
-		return spoolbook.Spool{}, fmt.Errorf("%q is not a spoolbook spool", path)
+		return spoolbook.Spool{}, fmt.Errorf("%q is not a Spoolbook spool", path)
 	}
 
 	s := spoolbook.Spool{Brand: parts[0], Filament: parts[1], Spool: parts[2]}
@@ -643,7 +643,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	sb := r.client()
 	if sb == nil {
 		for _, a := range actions {
-			fail(a, "not connected to spoolbook")
+			fail(a, "not connected to Spoolbook")
 		}
 
 		return rep
@@ -717,7 +717,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 
 		switch {
 		case !ok:
-			fail(a, "spoolbook didn't answer for this spool")
+			fail(a, "Spoolbook didn't answer for this spool")
 		case c.Error != nil:
 			fail(a, c.Error.Title)
 		default:

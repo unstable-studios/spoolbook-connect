@@ -50,7 +50,7 @@ func (s Spool) Validate() error {
 		{"brand", s.Brand}, {"filament", s.Filament}, {"spool", s.Spool},
 	} {
 		if !SlugFormat.MatchString(part.value) || len(part.value) > 100 {
-			return fmt.Errorf("%s %q is not a spoolbook id", part.name, part.value)
+			return fmt.Errorf("%s %q is not a Spoolbook ID", part.name, part.value)
 		}
 	}
 
@@ -152,7 +152,7 @@ func (e *Error) Error() string {
 		return fmt.Sprintf("spoolbook: %v", e.Err)
 	}
 
-	msg := fmt.Sprintf("spoolbook answered %d", e.Status)
+	msg := fmt.Sprintf("Spoolbook answered %d", e.Status)
 	if e.Code != "" {
 		msg += " " + e.Code
 	}
@@ -201,11 +201,11 @@ func New(baseURL, token, library string) (*Client, error) {
 	}
 
 	if !TokenFormat.MatchString(token) {
-		return nil, errors.New("token is not a spoolbook library token (sbk_…)")
+		return nil, errors.New("token is not a Spoolbook library token (sbk_…)")
 	}
 
 	if !LibraryFormat.MatchString(library) {
-		return nil, errors.New("library is not a spoolbook library id")
+		return nil, errors.New("library is not a Spoolbook library ID")
 	}
 
 	return &Client{base: base, token: token, library: library, http: NewHTTPClient()}, nil

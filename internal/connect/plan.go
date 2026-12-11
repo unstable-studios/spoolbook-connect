@@ -66,7 +66,7 @@ func (rt *Routes) planNow(w http.ResponseWriter, r *http.Request) (PlanAnswer, b
 		return PlanAnswer{}, false
 	case err != nil || stale:
 		// a plan from an old read could add twins spoolbook already has
-		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from spoolbook. Try again in a minute.")
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")
 		return PlanAnswer{}, false
 	}
 
@@ -163,7 +163,7 @@ func (rt *Routes) apply(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
 		return
 	case err != nil || stale:
-		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from spoolbook. Try again in a minute.")
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")
 		return
 	}
 

@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Disconnect from the paired library
-         * @description Stops sending, forgets the pairing, and deletes its token in spoolbook (retried until spoolbook answers). Links stay.
+         * @description Stops sending, forgets the pairing, and deletes its token in Spoolbook (retried until Spoolbook answers). Links stay.
          */
         post: operations["disconnect"];
         delete?: never;
@@ -32,8 +32,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The spoolbook library's spools
-         * @description One row per spool of the library this module sends to, read from spoolbook with the module's token and kept for a minute. The token never leaves the module.
+         * The Spoolbook library's spools
+         * @description One row per spool of the library this module sends to, read from Spoolbook with the module's token and kept for a minute. The token never leaves the module.
          */
         get: operations["read-library"];
         put?: never;
@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * List the links
-         * @description Every Materials spool linked to a spoolbook spool.
+         * @description Every Materials spool linked to a Spoolbook spool.
          */
         get: operations["list-links"];
         put?: never;
@@ -74,7 +74,7 @@ export interface paths {
         get?: never;
         /**
          * Link a spool
-         * @description Links a Materials spool to a spoolbook spool, replacing its link if it has one. Its next amount left is sent. Takes a JSON body and the caller's token.
+         * @description Links a Materials spool to a Spoolbook spool, replacing its link if it has one. Its next amount left is sent. Takes a JSON body and the caller's token.
          */
         put: operations["put-link"];
         post?: never;
@@ -96,14 +96,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Pairing with a spoolbook library
+         * Pairing with a Spoolbook library
          * @description Whether the module is paired, the code to enter while pairing, or that Settings hold a token.
          */
         get: operations["read-pairing"];
         put?: never;
         /**
          * Start pairing
-         * @description Asks spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.
+         * @description Asks Spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.
          */
         post: operations["start-pairing"];
         /**
@@ -225,7 +225,7 @@ export interface paths {
         };
         /**
          * One printer's tools with their spools' links
-         * @description Each tool of one printer, as Materials answers it, with the spoolbook spool its spool is linked to and that spool's page in spoolbook. For the printer's section. It reads no library: a moved link is known from the Spools page's last read.
+         * @description Each tool of one printer, as Materials answers it, with the Spoolbook spool its spool is linked to and that spool's page in Spoolbook. For the printer's section. It reads no library: a moved link is known from the Spools page's last read.
          */
         get: operations["list-printer-tools"];
         put?: never;
@@ -245,7 +245,7 @@ export interface paths {
         };
         /**
          * List Materials spools with their links
-         * @description Every Materials spool the caller may see, with its spoolbook link if it has one, for picking what to link.
+         * @description Every Materials spool the caller may see, with its Spoolbook link if it has one, for picking what to link.
          */
         get: operations["list-spools"];
         put?: never;
@@ -265,7 +265,7 @@ export interface paths {
         };
         /**
          * What the module is doing
-         * @description The spoolbook host it sends to, the library spoolbook names for the token, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.
+         * @description The Spoolbook host it sends to, the library Spoolbook names for the token, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.
          */
         get: operations["read-status"];
         put?: never;
@@ -308,7 +308,7 @@ export interface components {
             /** @description What went wrong, in English. */
             title: string;
         };
-        /** @description A spool in the spoolbook library. */
+        /** @description A spool in the Spoolbook library. */
         SpoolbookSpool: {
             brand: string;
             /** @description The filament's slug. */
@@ -322,7 +322,7 @@ export interface components {
             brand: string;
             filament: string;
             spool: string;
-            /** @description The last amount left queued for spoolbook, in grams. */
+            /** @description The last amount left queued for Spoolbook, in grams. */
             remaining?: number;
         };
         SpoolRow: {
@@ -335,7 +335,7 @@ export interface components {
             remaining_weight_g?: number;
             archived_at?: string | null;
             link?: components["schemas"]["SpoolbookSpool"];
-            /** @description Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names. Known once the library has been read. */
+            /** @description Where the linked Spoolbook spool is now (brand/filament/spool), when a merge or rename in Spoolbook retired the path the link names. Known once the library has been read. */
             link_moved_to?: string;
         };
         LibraryRow: {
@@ -351,7 +351,7 @@ export interface components {
             color?: string;
             /** @description The color as #RRGGBB, several for a multi-color filament. */
             swatch?: string[];
-            /** @description Grams left, as spoolbook has it. */
+            /** @description Grams left, as Spoolbook has it. */
             remaining?: number;
             /** @description Grams on a full spool. */
             net_weight?: number;
@@ -360,7 +360,7 @@ export interface components {
             /** @description The OpenPrintTag tag's instance UUID. */
             tag?: string;
         };
-        /** @description Where a spoolbook twin goes: an existing color (color and variant), a color found or made from an OpenPrintTag material (opt), or one made from fields. */
+        /** @description Where a Spoolbook twin goes: an existing color (color and variant), a color found or made from an OpenPrintTag material (opt), or one made from fields. */
         CreateTarget: {
             /** @description The filament, <brand>/<slug>. */
             color?: string;
@@ -382,11 +382,11 @@ export interface components {
         PlanAction: {
             /** @enum {string} */
             kind: "link" | "add_to_materials" | "add_to_spoolbook" | "merge" | "undecided" | "archive" | "finish";
-            /** @description The Materials spool: linked, merged from, or the source of a spoolbook twin. */
+            /** @description The Materials spool: linked, merged from, or the source of a Spoolbook twin. */
             materials?: number;
             /** @description The printer spool a merge folds into. */
             into?: number;
-            /** @description The spoolbook spool, <brand>/<filament>/<spool>. */
+            /** @description The Spoolbook spool, <brand>/<filament>/<spool>. */
             spoolbook?: string;
             /** @description The matching rule that decided: tag, opt_material, opt_package, gtin, name, picked. */
             rung?: string;
@@ -413,7 +413,7 @@ export interface components {
             color?: string;
             /** @description #rrggbb. */
             swatch?: string;
-            /** @description Unlinked spoolbook spools. */
+            /** @description Unlinked Spoolbook spools. */
             spoolbook: number;
             /** @description Unlinked Materials spools. */
             materials: number;
@@ -424,11 +424,11 @@ export interface components {
             groups: components["schemas"]["PlanGroup"][];
             /** @description Links already in place, kept. */
             linked: number;
-            /** @description spoolbook spools whose Materials twin was deleted. */
+            /** @description Spoolbook spools whose Materials twin was deleted. */
             lost?: string[];
-            /** @description Materials spools whose spoolbook twin is no longer in the library. */
+            /** @description Materials spools whose Spoolbook twin is no longer in the library. */
             gone?: number[];
-            /** @description spoolbook spools with no weight to start a Materials twin from. */
+            /** @description Spoolbook spools with no weight to start a Materials twin from. */
             unweighed?: string[];
         };
         Picks: {
@@ -436,11 +436,11 @@ export interface components {
             colors?: {
                 [key: string]: string;
             };
-            /** @description A Materials spool id to a spoolbook path, or to an empty string to add it to spoolbook. */
+            /** @description A Materials spool id to a Spoolbook path, or to an empty string to add it to Spoolbook. */
             twins?: {
                 [key: string]: string;
             };
-            /** @description m/<Materials id> or s/<spoolbook path>. */
+            /** @description m/<Materials id> or s/<Spoolbook path>. */
             skip?: string[];
         };
         Failure: {
@@ -489,16 +489,16 @@ export interface components {
         JobAnswer: {
             job: components["schemas"]["Job"] | null;
         };
-        /** @description Where pairing with a spoolbook library stands. Never the token or the device code. */
+        /** @description Where pairing with a Spoolbook library stands. Never the token or the device code. */
         Pairing: {
             /**
              * @description settings: a token is entered in Settings, which wins.
              * @enum {string}
              */
             state: "none" | "pending" | "paired" | "settings";
-            /** @description The spoolbook host. */
+            /** @description The Spoolbook host. */
             host?: string;
-            /** @description The code to enter in spoolbook, XXXX-XXXX, while pending. */
+            /** @description The code to enter in Spoolbook, XXXX-XXXX, while pending. */
             user_code?: string;
             /** @description Where to enter it. */
             verification_uri?: string;
@@ -529,9 +529,9 @@ export interface components {
             /** @description Grams on the spool when full, absent when not recorded. */
             full_weight_g?: number;
             link?: components["schemas"]["SpoolbookSpool"];
-            /** @description Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names. */
+            /** @description Where the linked Spoolbook spool is now (brand/filament/spool), when a merge or rename in Spoolbook retired the path the link names. */
             link_moved_to?: string;
-            /** @description The linked spool's page in spoolbook, where it is now. Absent while no library is set up. */
+            /** @description The linked spool's page in Spoolbook, where it is now. Absent while no library is set up. */
             page?: string;
         };
     };
@@ -580,7 +580,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            /** @description spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -618,12 +618,12 @@ export interface operations {
                     "application/json": {
                         revision: number;
                         rows: components["schemas"]["LibraryRow"][];
-                        /** @description Set when spoolbook didn't answer the last read: this is the library as it was read before. */
+                        /** @description Set when Spoolbook didn't answer the last read: this is the library as it was read before. */
                         stale?: boolean;
                     };
                 };
             };
-            /** @description spoolbook-connect/not-set-up: the settings aren't entered or spoolbook refuses them; the title says what to fix. */
+            /** @description spoolbook-connect/not-set-up: the settings aren't entered or Spoolbook refuses them; the title says what to fix. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -632,7 +632,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/spoolbook: spoolbook can't be read. */
+            /** @description spoolbook-connect/spoolbook: Spoolbook can't be read. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -764,7 +764,7 @@ export interface operations {
                     "application/json": components["schemas"]["Pairing"];
                 };
             };
-            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            /** @description spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -823,7 +823,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            /** @description spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -871,7 +871,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            /** @description spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -909,7 +909,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlanAnswer"];
                 };
             };
-            /** @description spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings. */
+            /** @description spoolbook-connect/not-set-up: no library is connected, or Spoolbook refuses the settings. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -918,7 +918,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            /** @description spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -977,7 +977,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            /** @description spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -1025,7 +1025,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            /** @description spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -1054,7 +1054,7 @@ export interface operations {
                     "application/json": components["schemas"]["JobAnswer"];
                 };
             };
-            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            /** @description spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -1117,7 +1117,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings. */
+            /** @description spoolbook-connect/not-set-up: no library is connected, or Spoolbook refuses the settings. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1126,7 +1126,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            /** @description spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -1227,9 +1227,9 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description The spoolbook host, empty while the settings can't be read. */
+                        /** @description The Spoolbook host, empty while the settings can't be read. */
                         spoolbook: string;
-                        /** @description What to fix in Settings before anything is sent: a token or library not entered yet, or one spoolbook refuses. Absent once spoolbook takes them. */
+                        /** @description What to fix in Settings before anything is sent: a token or library not entered yet, or one Spoolbook refuses. Absent once Spoolbook takes them. */
                         setup?: string;
                         /** @description Queued updates, oldest first. */
                         pending: Record<string, never>[];
@@ -1237,9 +1237,9 @@ export interface operations {
                         printing: Record<string, never>[];
                         /** @description Why the stored links and queue can't be converted yet, while nothing goes. Absent otherwise. */
                         converting?: string;
-                        /** @description While spoolbook refuses the setup (token, role, address): why, and until when nothing goes. */
+                        /** @description While Spoolbook refuses the setup (token, role, address): why, and until when nothing goes. */
                         paused?: Record<string, never>;
-                        /** @description The library spoolbook says the token belongs to. Absent until spoolbook has taken the token. */
+                        /** @description The library Spoolbook says the token belongs to. Absent until Spoolbook has taken the token. */
                         library?: {
                             id: string;
                             name: string;

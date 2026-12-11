@@ -4,9 +4,9 @@
 
 **Goal:** spoolbook-connect gets a browser half on Connect's UI library: a sidebar Spools page that links spools with searchable pickers, and Connection and Matching tabs under Settings, Extensions. The Go-rendered `/page` goes away.
 
-**Architecture:** spoolbook gains two token routes (who a token is; a library's spools for a bridge). The module's process proxies the library list to its own route, so the browser never sees the token; the Svelte bundle calls the module's routes through `host.client` with a client generated from `openapi.json`.
+**Architecture:** Spoolbook gains two token routes (who a token is; a library's spools for a bridge). The module's process proxies the library list to its own route, so the browser never sees the token; the Svelte bundle calls the module's routes through `host.client` with a client generated from `openapi.json`.
 
-**Tech Stack:** Go (module process, SDK `sdk/v0.1.0`), Svelte 5 + Vite + Tailwind 4 on `@prusa/connect-ui` built from `prusa3d/prusa-connect` at `v0.1.0-beta.3`; spoolbook's Hono worker and `@spoolbook/core` (TypeScript, vitest).
+**Tech Stack:** Go (module process, SDK `sdk/v0.1.0`), Svelte 5 + Vite + Tailwind 4 on `@prusa/connect-ui` built from `prusa3d/prusa-connect` at `v0.1.0-beta.3`; Spoolbook's Hono worker and `@spoolbook/core` (TypeScript, vitest).
 
 **Spec:** `docs/superpowers/specs/2026-12-10-native-extension-design.md`. Issues: spoolbook#573, spoolbook#574; spoolbook-connect#39, #40, #41, #42.
 
@@ -19,19 +19,19 @@
 - `contributes` in `module.yaml` and the `host.register.*` calls in `ui/src/index.ts` match one to one.
 - The `@prusa` packages come from a prusa-connect checkout at `v0.1.0-beta.3`, via pnpm `overrides` in `ui/pnpm-workspace.yaml` and `client/`; never from npm.
 - Go runs in podman (`docker.io/library/golang:1.27`); Node 22.12+ and pnpm on the host.
-- spoolbook token routes: same rate limit, `fail()` shape and `TOKEN_FORMAT` check as the update route.
+- Spoolbook token routes: same rate limit, `fail()` shape and `TOKEN_FORMAT` check as the update route.
 
 ## Review Focus
 
 1. **A library too big for one answer** (hundreds of spools, long names): the list route stays under the worker's limits and the picker stays usable. Test: a 500-spool library lists in one answer and the picker filters it.
 2. **Settings not entered or refused**: the Spools page and Connection tab say what to fix instead of erroring. Test: `GET /library` answers `409 spoolbook-connect/not-set-up` with the setup sentence; the page shows it.
-3. **A link to a spool that moved in spoolbook** (merge or rename): the row shows the spool's new path, not "not found". Test: the list's `moved` entries map an old link path to the new one in `GET /library`'s rows.
+3. **A link to a spool that moved in Spoolbook** (merge or rename): the row shows the spool's new path, not "not found". Test: the list's `moved` entries map an old link path to the new one in `GET /library`'s rows.
 4. **A link whose Materials spool is gone**: the row still shows with Unlink. Test: existing `rows()` behavior kept; page test renders it.
-5. **spoolbook down**: the page lists Materials spools and links, and the picker says spoolbook can't be reached. Test: `GET /library` answers `502 spoolbook-connect/spoolbook` when the list call fails; the page keeps the table.
+5. **Spoolbook down**: the page lists Materials spools and links, and the picker says Spoolbook can't be reached. Test: `GET /library` answers `502 spoolbook-connect/spoolbook` when the list call fails; the page keeps the table.
 
 ---
 
-### Task 1 (spoolbook): who a token is
+### Task 1 (Spoolbook): who a token is
 
 **Files:** Modify `apps/web/src/worker/routes/library-tokens.ts`, `apps/web/src/shared/token-api.ts`, `apps/web/src/worker/routes/library-tokens.test.ts`, README (token API section).
 
@@ -42,7 +42,7 @@
 - [ ] Implement the route in `tokenSpoolRoutes()` before the spool routes, reusing `tokenAccess`, the rate limit and `getRow` (library name from the row/manifest the libraries route already reads).
 - [ ] Tests pass; commit `feat(api): say who a library token is`.
 
-### Task 2 (spoolbook): a library's spools for a bridge
+### Task 2 (Spoolbook): a library's spools for a bridge
 
 **Files:** Create `packages/core/src/bridge-library.ts` + `.test.ts` (export from `index.ts`); modify `library-tokens.ts`, `token-api.ts`, their test, README.
 
@@ -68,15 +68,15 @@ function bridgeLibrary(lib: Library, revision: number): BridgeLibrary
 - [ ] Core tests: shape from a fixture library with two filaments, colors with sizes and codes; `net_weight` from `spoolStock` resolution; `moved` for a renamed spool and a merged filament; archived filaments left out.
 - [ ] Route tests: 200 full answer; `since` equal gives `unchanged`; wrong token 401; a library with problems 409 `library_invalid`.
 - [ ] Implement; tests pass; commit `feat(api): list a library's spools for a bridge`.
-- [ ] Open the spoolbook PR (`Closes #573`, `Closes #574`) with an `unst:reviewer` pass.
+- [ ] Open the Spoolbook PR (`Closes #573`, `Closes #574`) with an `unst:reviewer` pass.
 
 ### Task 3 (connect): the client speaks the new routes
 
 **Files:** Modify `pkg/spoolbook/client.go`, `client_test.go`; `internal/setup/setup.go`, `setup_test.go`.
 
-**Interfaces — Produces:** `func (c *Client) Self(ctx) (Self, error)`; `func (c *Client) Library(ctx, since int) (Library, error)` with Go types mirroring Task 1 and 2 (`Library.Unchanged bool`). `Check` deleted; `internal/setup` calls `Self` and keeps its messages (refused, unreachable, "doesn't answer like spoolbook" for 404/405/non-JSON). `Self`'s library name is kept for the status.
+**Interfaces — Produces:** `func (c *Client) Self(ctx) (Self, error)`; `func (c *Client) Library(ctx, since int) (Library, error)` with Go types mirroring Task 1 and 2 (`Library.Unchanged bool`). `Check` deleted; `internal/setup` calls `Self` and keeps its messages (refused, unreachable, "doesn't answer like Spoolbook" for 404/405/non-JSON). `Self`'s library name is kept for the status.
 
-- [ ] Tests: `TestSelf` (200 decodes; 401/403 refused; 5xx and 429 retry; 404 not spoolbook; token never in an error), `TestLibrary` (decodes; `since` sent; `unchanged`).
+- [ ] Tests: `TestSelf` (200 decodes; 401/403 refused; 5xx and 429 retry; 404 not Spoolbook; token never in an error), `TestLibrary` (decodes; `since` sent; `unchanged`).
 - [ ] Implement, run `go test ./...` in podman; commit `feat(spoolbook): read who the token is and the library's spools`.
 
 ### Task 4 (connect): routes for the bundle, `/page` deleted
@@ -105,7 +105,7 @@ function bridgeLibrary(lib: Library, revision: number): BridgeLibrary
 
 **Files:** Create `ui/src/connection/connection-pane.svelte` + test, `ui/src/matching/matching-pane.svelte` + test, `ui/src/api.ts` (binds the generated client: `status()`, `library()`, `spools()`, `link()`, `unlink()`), `ui/src/locales/en.json` keys.
 
-- Connection: `SettingsPane` edged, like EasyPrint's. Rows: spoolbook address, library name (or ID), last refusal in words (`paused`), updates waiting (count), prints being followed (count); an `Alert` with `setup` when set, saying the token and library ID are entered in this module's Settings tab, and where to get them (spoolbook, Manage libraries, API tokens).
+- Connection: `SettingsPane` edged, like EasyPrint's. Rows: Spoolbook address, library name (or ID), last refusal in words (`paused`), updates waiting (count), prints being followed (count); an `Alert` with `setup` when set, saying the token and library ID are entered in this module's Settings tab, and where to get them (Spoolbook, Manage libraries, API tokens).
 - Matching: the match order in four short lines (spec section 4), and that matching happens on the Spools page for now.
 - [ ] Component tests with a fake api: setup alert shown/hidden; counts; refusal text.
 - [ ] Commit `feat(ui): connection and matching tabs`.
@@ -116,14 +116,14 @@ function bridgeLibrary(lib: Library, revision: number): BridgeLibrary
 
 **Interfaces:** `groupRows(spools: SpoolRow[], library: LibraryRow[]): Group[]` in `group.ts`; `Group = { key, brand, material, color_rgba, rows }`, key = brand + material name + color; groups with an unlinked spool sort first.
 
-- One table per page, grouped by filament and color (Materials' brand, material name, swatch). A row: Materials spool (#id, grams left, Archived badge), its spoolbook spool (filament, color, path, grams left in spoolbook) or a picker.
+- One table per page, grouped by filament and color (Materials' brand, material name, swatch). A row: Materials spool (#id, grams left, Archived badge), its Spoolbook spool (filament, color, path, grams left in Spoolbook) or a picker.
 - Picker: a search select over `GET /library` rows not yet linked and not finished; rows whose brand and color hex are close to the Materials spool's are listed first; type to filter by brand, filament, color or path. Choosing links (`PUT /links/{id}?token=`); Unlink on linked rows.
-- Errors in words from the route's `title`: not set up (with a link to the Connection tab), spoolbook unreachable (picker disabled, table still shown).
+- Errors in words from the route's `title`: not set up (with a link to the Connection tab), Spoolbook unreachable (picker disabled, table still shown).
 - [ ] Tests: grouping and order; picker ordering and filter; link and unlink call the api; Review Focus 1, 2, 4, 5.
 - [ ] Commit `feat(ui): spools page with searchable linking`.
 
 ### Task 8: end to end and PR
 
-- [ ] `sh e2e/run.sh` against Connect's demo with the release installed: the sidebar shows spoolbook, the Connection tab is listed and opens, a link made from the page reaches the fake spoolbook. Screenshots at 1280 and 390 px, light and dark, attached to the PR.
+- [ ] `sh e2e/run.sh` against Connect's demo with the release installed: the sidebar shows Spoolbook, the Connection tab is listed and opens, a link made from the page reaches the fake Spoolbook. Screenshots at 1280 and 390 px, light and dark, attached to the PR.
 - [ ] `unst:reviewer` and `unst:ux-reviewer` passes over the diff; fix or answer each finding.
 - [ ] PR with base `main`: `Closes #39`, `Closes #40`, `Closes #41`, `Closes #42`; note the echo-core check (does a config-declared instance need `service.assets`).

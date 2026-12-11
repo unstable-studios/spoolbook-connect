@@ -3,14 +3,14 @@
   "info": {
     "title": "spoolbook",
     "version": "0.1.0",
-    "description": "Links between Materials spools and spoolbook spools, and what the module is sending. Paths are relative to the module's mount."
+    "description": "Links between Materials spools and Spoolbook spools, and what the module is sending. Paths are relative to the module's mount."
   },
   "paths": {
     "/links": {
       "get": {
         "operationId": "list-links",
         "summary": "List the links",
-        "description": "Every Materials spool linked to a spoolbook spool.",
+        "description": "Every Materials spool linked to a Spoolbook spool.",
         "responses": {
           "200": {
             "description": "The links.",
@@ -50,7 +50,7 @@
       "put": {
         "operationId": "put-link",
         "summary": "Link a spool",
-        "description": "Links a Materials spool to a spoolbook spool, replacing its link if it has one. Its next amount left is sent. Takes a JSON body and the caller's token.",
+        "description": "Links a Materials spool to a Spoolbook spool, replacing its link if it has one. Its next amount left is sent. Takes a JSON body and the caller's token.",
         "parameters": [
           {
             "name": "materials_spool",
@@ -151,7 +151,7 @@
       "get": {
         "operationId": "list-spools",
         "summary": "List Materials spools with their links",
-        "description": "Every Materials spool the caller may see, with its spoolbook link if it has one, for picking what to link.",
+        "description": "Every Materials spool the caller may see, with its Spoolbook link if it has one, for picking what to link.",
         "responses": {
           "200": {
             "description": "The spools.",
@@ -191,7 +191,7 @@
       "get": {
         "operationId": "read-status",
         "summary": "What the module is doing",
-        "description": "The spoolbook host it sends to, the library spoolbook names for the token, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.",
+        "description": "The Spoolbook host it sends to, the library Spoolbook names for the token, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.",
         "responses": {
           "200": {
             "description": "The status.",
@@ -207,11 +207,11 @@
                   "properties": {
                     "spoolbook": {
                       "type": "string",
-                      "description": "The spoolbook host, empty while the settings can't be read."
+                      "description": "The Spoolbook host, empty while the settings can't be read."
                     },
                     "setup": {
                       "type": "string",
-                      "description": "What to fix in Settings before anything is sent: a token or library not entered yet, or one spoolbook refuses. Absent once spoolbook takes them."
+                      "description": "What to fix in Settings before anything is sent: a token or library not entered yet, or one Spoolbook refuses. Absent once Spoolbook takes them."
                     },
                     "pending": {
                       "type": "array",
@@ -233,7 +233,7 @@
                     },
                     "paused": {
                       "type": "object",
-                      "description": "While spoolbook refuses the setup (token, role, address): why, and until when nothing goes."
+                      "description": "While Spoolbook refuses the setup (token, role, address): why, and until when nothing goes."
                     },
                     "library": {
                       "type": "object",
@@ -249,7 +249,7 @@
                           "type": "string"
                         }
                       },
-                      "description": "The library spoolbook says the token belongs to. Absent until spoolbook has taken the token."
+                      "description": "The library Spoolbook says the token belongs to. Absent until Spoolbook has taken the token."
                     }
                   }
                 }
@@ -309,8 +309,8 @@
     "/library": {
       "get": {
         "operationId": "read-library",
-        "summary": "The spoolbook library's spools",
-        "description": "One row per spool of the library this module sends to, read from spoolbook with the module's token and kept for a minute. The token never leaves the module.",
+        "summary": "The Spoolbook library's spools",
+        "description": "One row per spool of the library this module sends to, read from Spoolbook with the module's token and kept for a minute. The token never leaves the module.",
         "responses": {
           "200": {
             "description": "The library.",
@@ -334,7 +334,7 @@
                     },
                     "stale": {
                       "type": "boolean",
-                      "description": "Set when spoolbook didn't answer the last read: this is the library as it was read before."
+                      "description": "Set when Spoolbook didn't answer the last read: this is the library as it was read before."
                     }
                   }
                 }
@@ -342,7 +342,7 @@
             }
           },
           "409": {
-            "description": "spoolbook-connect/not-set-up: the settings aren't entered or spoolbook refuses them; the title says what to fix.",
+            "description": "spoolbook-connect/not-set-up: the settings aren't entered or Spoolbook refuses them; the title says what to fix.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -352,7 +352,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/spoolbook: spoolbook can't be read.",
+            "description": "spoolbook-connect/spoolbook: Spoolbook can't be read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -381,7 +381,7 @@
             }
           },
           "409": {
-            "description": "spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings.",
+            "description": "spoolbook-connect/not-set-up: no library is connected, or Spoolbook refuses the settings.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -391,7 +391,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "description": "spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -470,7 +470,7 @@
             }
           },
           "409": {
-            "description": "spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings.",
+            "description": "spoolbook-connect/not-set-up: no library is connected, or Spoolbook refuses the settings.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -480,7 +480,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "description": "spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -551,7 +551,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "description": "spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -604,7 +604,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "description": "spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -632,7 +632,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "description": "spoolbook-connect/spoolbook, /materials or /store: Spoolbook, Materials or the store can't be read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -658,7 +658,7 @@
     "/pairing": {
       "get": {
         "operationId": "read-pairing",
-        "summary": "Pairing with a spoolbook library",
+        "summary": "Pairing with a Spoolbook library",
         "description": "Whether the module is paired, the code to enter while pairing, or that Settings hold a token.",
         "responses": {
           "200": {
@@ -672,7 +672,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "description": "spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -707,7 +707,7 @@
             }
           }
         ],
-        "description": "Asks spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.",
+        "description": "Asks Spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.",
         "responses": {
           "200": {
             "description": "The code.",
@@ -740,7 +740,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "description": "spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -791,7 +791,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "description": "spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -828,7 +828,7 @@
             }
           }
         ],
-        "description": "Stops sending, forgets the pairing, and deletes its token in spoolbook (retried until spoolbook answers). Links stay.",
+        "description": "Stops sending, forgets the pairing, and deletes its token in Spoolbook (retried until Spoolbook answers). Links stay.",
         "responses": {
           "204": {
             "description": "Disconnected."
@@ -854,7 +854,7 @@
             }
           },
           "502": {
-            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "description": "spoolbook-connect/store or /spoolbook: the store or Spoolbook can't be reached.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -880,7 +880,7 @@
       "get": {
         "operationId": "list-printer-tools",
         "summary": "One printer's tools with their spools' links",
-        "description": "Each tool of one printer, as Materials answers it, with the spoolbook spool its spool is linked to and that spool's page in spoolbook. For the printer's section. It reads no library: a moved link is known from the Spools page's last read.",
+        "description": "Each tool of one printer, as Materials answers it, with the Spoolbook spool its spool is linked to and that spool's page in Spoolbook. For the printer's section. It reads no library: a moved link is known from the Spools page's last read.",
         "parameters": [
           {
             "name": "device_id",
@@ -960,7 +960,7 @@
           "filament",
           "spool"
         ],
-        "description": "A spool in the spoolbook library.",
+        "description": "A spool in the Spoolbook library.",
         "properties": {
           "brand": {
             "type": "string"
@@ -999,7 +999,7 @@
           },
           "remaining": {
             "type": "number",
-            "description": "The last amount left queued for spoolbook, in grams."
+            "description": "The last amount left queued for Spoolbook, in grams."
           }
         }
       },
@@ -1041,7 +1041,7 @@
           },
           "link_moved_to": {
             "type": "string",
-            "description": "Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names. Known once the library has been read."
+            "description": "Where the linked Spoolbook spool is now (brand/filament/spool), when a merge or rename in Spoolbook retired the path the link names. Known once the library has been read."
           }
         }
       },
@@ -1092,7 +1092,7 @@
           },
           "remaining": {
             "type": "number",
-            "description": "Grams left, as spoolbook has it."
+            "description": "Grams left, as Spoolbook has it."
           },
           "net_weight": {
             "type": "number",
@@ -1110,7 +1110,7 @@
       },
       "CreateTarget": {
         "type": "object",
-        "description": "Where a spoolbook twin goes: an existing color (color and variant), a color found or made from an OpenPrintTag material (opt), or one made from fields.",
+        "description": "Where a Spoolbook twin goes: an existing color (color and variant), a color found or made from an OpenPrintTag material (opt), or one made from fields.",
         "properties": {
           "color": {
             "type": "string",
@@ -1173,7 +1173,7 @@
           },
           "materials": {
             "type": "integer",
-            "description": "The Materials spool: linked, merged from, or the source of a spoolbook twin."
+            "description": "The Materials spool: linked, merged from, or the source of a Spoolbook twin."
           },
           "into": {
             "type": "integer",
@@ -1181,7 +1181,7 @@
           },
           "spoolbook": {
             "type": "string",
-            "description": "The spoolbook spool, <brand>/<filament>/<spool>."
+            "description": "The Spoolbook spool, <brand>/<filament>/<spool>."
           },
           "rung": {
             "type": "string",
@@ -1259,7 +1259,7 @@
           },
           "spoolbook": {
             "type": "integer",
-            "description": "Unlinked spoolbook spools."
+            "description": "Unlinked Spoolbook spools."
           },
           "materials": {
             "type": "integer",
@@ -1296,21 +1296,21 @@
             "items": {
               "type": "string"
             },
-            "description": "spoolbook spools whose Materials twin was deleted."
+            "description": "Spoolbook spools whose Materials twin was deleted."
           },
           "gone": {
             "type": "array",
             "items": {
               "type": "integer"
             },
-            "description": "Materials spools whose spoolbook twin is no longer in the library."
+            "description": "Materials spools whose Spoolbook twin is no longer in the library."
           },
           "unweighed": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "spoolbook spools with no weight to start a Materials twin from."
+            "description": "Spoolbook spools with no weight to start a Materials twin from."
           }
         }
       },
@@ -1329,14 +1329,14 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "A Materials spool id to a spoolbook path, or to an empty string to add it to spoolbook."
+            "description": "A Materials spool id to a Spoolbook path, or to an empty string to add it to Spoolbook."
           },
           "skip": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "m/<Materials id> or s/<spoolbook path>."
+            "description": "m/<Materials id> or s/<Spoolbook path>."
           }
         }
       },
@@ -1508,7 +1508,7 @@
         "required": [
           "state"
         ],
-        "description": "Where pairing with a spoolbook library stands. Never the token or the device code.",
+        "description": "Where pairing with a Spoolbook library stands. Never the token or the device code.",
         "properties": {
           "state": {
             "type": "string",
@@ -1522,11 +1522,11 @@
           },
           "host": {
             "type": "string",
-            "description": "The spoolbook host."
+            "description": "The Spoolbook host."
           },
           "user_code": {
             "type": "string",
-            "description": "The code to enter in spoolbook, XXXX-XXXX, while pending."
+            "description": "The code to enter in Spoolbook, XXXX-XXXX, while pending."
           },
           "verification_uri": {
             "type": "string",
@@ -1597,11 +1597,11 @@
           },
           "link_moved_to": {
             "type": "string",
-            "description": "Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names."
+            "description": "Where the linked Spoolbook spool is now (brand/filament/spool), when a merge or rename in Spoolbook retired the path the link names."
           },
           "page": {
             "type": "string",
-            "description": "The linked spool's page in spoolbook, where it is now. Absent while no library is set up."
+            "description": "The linked spool's page in Spoolbook, where it is now. Absent while no library is set up."
           }
         }
       }

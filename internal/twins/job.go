@@ -33,7 +33,7 @@ type Job struct {
 }
 
 // ErrApplyUnread is the Job.Error for a plan that couldn't be read or kept.
-const ErrApplyUnread = "Couldn't read spoolbook or Materials. Try again."
+const ErrApplyUnread = "Couldn't read Spoolbook or Materials. Try again."
 
 // ErrJobRunning refuses a second Apply while one runs.
 var ErrJobRunning = errors.New("twins: an apply is running")

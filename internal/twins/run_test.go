@@ -247,7 +247,7 @@ func TestRunCountsWaitingAndKeepsGoingPastAFailure(t *testing.T) {
 
 	rep := r.Run(context.Background(), plan, nil, nil)
 	if rep.Waiting != 1 || rep.Done != 1 || len(rep.Failed) != 1 || rep.Lost != 1 ||
-		!strings.Contains(rep.Failed[0].Reason, "not a spoolbook spool") {
+		!strings.Contains(rep.Failed[0].Reason, "not a Spoolbook spool") {
 		t.Fatalf("report %+v", rep)
 	}
 }

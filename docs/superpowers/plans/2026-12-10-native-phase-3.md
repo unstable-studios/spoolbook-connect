@@ -8,7 +8,7 @@ matched by tag, OPT ID, GTIN or name, created automatically after a first-connec
 **Spec:** `docs/superpowers/specs/2026-12-10-native-extension-design.md` (sections 2 and 4–7,
 "After the design review").
 
-**Architecture:** spoolbook gains the routes phase 2 named (a stack in that repo). The module
+**Architecture:** Spoolbook gains the routes phase 2 named (a stack in that repo). The module
 gains a pure matching package, a Materials writer, a twin planner both ways, a resumable Apply
 job, pairing, and the review state of the Spools page (a stack in this repo).
 
@@ -34,17 +34,17 @@ job, pairing, and the review state of the Spools page (a stack in this repo).
   Every Materials write runs as the module (no principal), so background twins and Apply use the
   same owner. A no-principal `routes.call` passes no resource check (`resourcehost/calls.go`,
   `principalOf`); the e2e run confirms the writes.
-- **Creates in spoolbook are batched.** One request carries up to 50 spools, so Apply on a full
+- **Creates in Spoolbook are batched.** One request carries up to 50 spools, so Apply on a full
   shelf stays inside a token's 30 requests a minute.
 - **Materials creates are found again by a marker.** `POST /spools` has no idempotency key. The
   module writes `spoolbook: <brand>/<filament>/<spool>` as the spool's first notes line, and
   before resending a pending create reads `GET /spools` for that marker.
 - **A refused merge links the tag spool and archives the hand twin** (reason `other`, note
   "Replaced by the spool its tag reported"), carrying its location over.
-- **Tokens:** Mike's call, any library token may read its library (spoolbook 0.1.60); create follows the same
+- **Tokens:** Mike's call, any library token may read its library (Spoolbook 0.1.60); create follows the same
   rule until scopes (spoolbook#575).
 
-## spoolbook routes (the contract both stacks build against)
+## Spoolbook routes (the contract both stacks build against)
 
 ```
 GET  /api/libraries/:id/spools          colors and sizes gain "opt" (OPT material / package UUID)
@@ -66,7 +66,7 @@ POST /api/pair/token  {device_code}    → 200 {token, library: {id, name}}
 DELETE /api/libraries/:id/tokens/self  → 204
 ```
 
-## spoolbook stack (unstable-studios/spoolbook)
+## Spoolbook stack (unstable-studios/spoolbook)
 
 1. **#578 `opt` on colors and sizes.** Schema field, list route answers it, import and OFD match
    fill it. Test: list answers `opt` where set and omits it where not.
@@ -87,13 +87,13 @@ DELETE /api/libraries/:id/tokens/self  → 204
    tag → OPT material → OPT package → GTIN → name and hex (one candidate) → needs a decision;
    `Pair(materials, spoolbook)` by closest amount left. Pure; table tests per rung, and a tie on
    rung 3 gives needs-a-decision.
-2. **#46 Materials twins of spoolbook spools.** Materials writer (`AddSpool`, `PatchSpool`,
-   `CustomMaterial`, `Merge`, `FindByMarker`), the twin planner for spoolbook spools, the poller
+2. **#46 Materials twins of Spoolbook spools.** Materials writer (`AddSpool`, `PatchSpool`,
+   `CustomMaterial`, `Merge`, `FindByMarker`), the twin planner for Spoolbook spools, the poller
    (5 minutes and on page open), gated on the first plan being applied.
-3. **#45 spoolbook twins of Materials spools.** `pkg/spoolbook` `Create` (batched), the planner
+3. **#45 Spoolbook twins of Materials spools.** `pkg/spoolbook` `Create` (batched), the planner
    for Materials spools (from the spool event and the poll), tag merge with the refused-merge
    fallback.
-4. **#47 archive and finished both ways.** spoolbook finished → archive with reason `consumed`;
+4. **#47 archive and finished both ways.** Spoolbook finished → archive with reason `consumed`;
    Materials archived → `finished: true`; a lost twin unlinks and is counted.
 5. **#43 pairing and Disconnect.** `POST/GET /pairing`, `POST /disconnect` (with the `/token`
    guard), the token in the record store, pending revoke retried; options win when set.
@@ -109,5 +109,5 @@ DELETE /api/libraries/:id/tokens/self  → 204
 - A restart between a create and storing its result, on either side: no second spool.
 - A Materials spool on a printer tool: archive and merge are refused (`SPOOL_ASSIGNED`); the
   module waits, it doesn't loop.
-- A spoolbook spool merged or renamed while a create for it is pending: the link follows `moved`.
-- spoolbook down or the token refused mid-Apply: the job stops, says why, and resumes.
+- A Spoolbook spool merged or renamed while a create for it is pending: the link follows `moved`.
+- Spoolbook down or the token refused mid-Apply: the job stops, says why, and resumes.
