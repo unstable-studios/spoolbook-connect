@@ -4,9 +4,10 @@
 # spoolbook on 127.0.0.1:8787, adds a spool on a printer's tool, links it, and
 # watches what goes out.
 #
-# Run it in a Go container from the repository root:
+# Run it in a Go container from the repository root (or with a local Go and
+# WORK, CORE and MOD set). Build the browser half first to install it too:
 #
-#   git clone --depth 1 --branch v0.1.0-beta.2 https://github.com/prusa3d/prusa-connect.git .core
+#   git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/prusa3d/prusa-connect.git .core
 #   podman run --rm -v "$PWD":/mod:Z -v "$PWD/.core":/core:Z -v gomod:/go/pkg/mod \
 #     docker.io/library/golang:1.27 sh /mod/e2e/run.sh
 #
@@ -20,8 +21,15 @@ MOD=${MOD:-/mod}
 rm -rf "$W" && mkdir -p "$W/rel-sb" "$W/rel-mat" "$W/demo"
 
 (cd "$CORE" && go build -o "$W/prusa-connect" ./cmd/prusa-connect && go build -o "$W/demo-server" ./cmd/demo)
-(cd "$MOD" && CGO_ENABLED=0 go build -o "$W/rel-sb/spoolbook_linux_amd64" . && cp module.yaml openapi.json "$W/rel-sb/")
-(cd "$CORE/extensions/materials" && CGO_ENABLED=0 go build -o "$W/rel-mat/materials_linux_amd64" . &&
+(cd "$MOD" && CGO_ENABLED=0 go build -o "$W/rel-sb/spoolbook_$(go env GOOS)_$(go env GOARCH)" . && cp openapi.json "$W/rel-sb/")
+# The browser half when it's built (scripts/ui-build.sh, outside the Go
+# container), else the module without its ui block.
+if [ -f "$MOD/ui/dist/ui/index.js" ]; then
+	cp "$MOD/module.yaml" "$W/rel-sb/" && cp -R "$MOD/ui/dist/ui" "$W/rel-sb/ui"
+else
+	sed '/^ui:/,$d' "$MOD/module.yaml" > "$W/rel-sb/module.yaml"
+fi
+(cd "$CORE/extensions/materials" && CGO_ENABLED=0 go build -o "$W/rel-mat/materials_$(go env GOOS)_$(go env GOARCH)" . &&
 	sed '/^ui:/,$d' module.yaml > "$W/rel-mat/module.yaml" && cp openapi.json "$W/rel-mat/")
 (cd "$MOD/e2e/fake" && go build -o "$W/fake" .)
 

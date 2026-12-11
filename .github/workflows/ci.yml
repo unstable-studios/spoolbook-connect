@@ -40,24 +40,48 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  # The browser half: lint, format, types and its tests in Chromium, then the
+  # bundle. Connect's @prusa packages aren't on npm, so scripts/ui-deps.sh
+  # builds them from a prusa-connect checkout first.
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 11.3.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: sh scripts/ui-deps.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: sh scripts/ui-build.sh check
+      - name: client/ matches openapi.json
+        run: git diff --exit-code -- client/
+
   # The check the "CI gate" ruleset requires. It runs on every PR and passes
-  # when go passed and, on a release PR, the release check passed too. A
+  # when go and ui passed and, on a release PR, the release check passed too. A
   # skipped or cancelled job counts as a failure, except release-check skipped
   # on a PR that isn't a release PR.
   ci-gate:
     if: always()
-    needs: [release-check, go]
+    needs: [release-check, go, ui]
     permissions: {}
     runs-on: ubuntu-latest
     steps:
       - run: |
-          if [ "$GO" = "success" ]; then
+          if [ "$GO" = "success" ] && [ "$UI" = "success" ]; then
             if [ "$RELEASE_CHECK" = "success" ]; then exit 0; fi
             if [ "$IS_RELEASE_PR" != "true" ] && [ "$RELEASE_CHECK" = "skipped" ]; then exit 0; fi
           fi
-          echo "::error::CI gate failed: go=$GO release-check=$RELEASE_CHECK release-pr=$IS_RELEASE_PR"
+          echo "::error::CI gate failed: go=$GO ui=$UI release-check=$RELEASE_CHECK release-pr=$IS_RELEASE_PR"
           exit 1
         env:
           RELEASE_CHECK: ${{ needs.release-check.result }}
           GO: ${{ needs.go.result }}
+          UI: ${{ needs.ui.result }}
           IS_RELEASE_PR: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'unstable-studios-release[bot]' && github.event.pull_request.head.repo.full_name == github.repository) }}

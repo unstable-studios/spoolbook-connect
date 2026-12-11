@@ -1,0 +1,545 @@
+{
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": [
+          "code",
+          "status",
+          "title"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "spoolbook-connect/\u003creason\u003e"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status."
+          },
+          "title": {
+            "type": "string",
+            "description": "What went wrong, in English."
+          }
+        }
+      },
+      "SpoolbookSpool": {
+        "type": "object",
+        "required": [
+          "brand",
+          "filament",
+          "spool"
+        ],
+        "description": "A spool in the spoolbook library.",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "filament": {
+            "type": "string",
+            "description": "The filament's slug."
+          },
+          "spool": {
+            "type": "string",
+            "description": "The spool's id."
+          }
+        }
+      },
+      "Link": {
+        "type": "object",
+        "required": [
+          "outside_spool",
+          "brand",
+          "filament",
+          "spool"
+        ],
+        "properties": {
+          "outside_spool": {
+            "type": "integer",
+            "description": "The Materials spool id."
+          },
+          "brand": {
+            "type": "string"
+          },
+          "filament": {
+            "type": "string"
+          },
+          "spool": {
+            "type": "string"
+          },
+          "remaining": {
+            "type": "number",
+            "description": "The last amount left queued for spoolbook, in grams."
+          }
+        }
+      },
+      "SpoolRow": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "uuid": {
+            "type": "string"
+          },
+          "material_name": {
+            "type": "string"
+          },
+          "brand_name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "color_rgba": {
+            "type": "string"
+          },
+          "remaining_weight_g": {
+            "type": "number"
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "$ref": "#/components/schemas/SpoolbookSpool"
+          },
+          "link_moved_to": {
+            "type": "string",
+            "description": "Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names. Known once the library has been read."
+          }
+        }
+      },
+      "LibraryRow": {
+        "type": "object",
+        "required": [
+          "path",
+          "brand",
+          "filament",
+          "spool",
+          "filament_name",
+          "brand_name",
+          "material"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "brand/filament/spool, what a link names."
+          },
+          "brand": {
+            "type": "string"
+          },
+          "filament": {
+            "type": "string"
+          },
+          "spool": {
+            "type": "string"
+          },
+          "filament_name": {
+            "type": "string"
+          },
+          "brand_name": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "description": "The color's name."
+          },
+          "swatch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The color as #RRGGBB, several for a multi-color filament."
+          },
+          "remaining": {
+            "type": "number",
+            "description": "Grams left, as spoolbook has it."
+          },
+          "net_weight": {
+            "type": "number",
+            "description": "Grams on a full spool."
+          },
+          "finished": {
+            "type": "string",
+            "description": "The date the spool was used up."
+          },
+          "tag": {
+            "type": "string",
+            "description": "The OpenPrintTag tag's instance UUID."
+          }
+        }
+      }
+    }
+  },
+  "info": {
+    "title": "spoolbook",
+    "version": "0.1.0",
+    "description": "Links between Materials spools and spoolbook spools, and what the module is sending. Paths are relative to the module's mount."
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/library": {
+      "get": {
+        "operationId": "read-library",
+        "summary": "The spoolbook library's spools",
+        "description": "One row per spool of the library this module sends to, read from spoolbook with the module's token and kept for a minute. The token never leaves the module.",
+        "responses": {
+          "200": {
+            "description": "The library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "revision",
+                    "rows"
+                  ],
+                  "properties": {
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LibraryRow"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/not-set-up: the settings aren't entered or spoolbook refuses them; the title says what to fix.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook: spoolbook can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links": {
+      "get": {
+        "operationId": "list-links",
+        "summary": "List the links",
+        "description": "Every Materials spool linked to a spoolbook spool.",
+        "responses": {
+          "200": {
+            "description": "The links.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "links"
+                  ],
+                  "properties": {
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Link"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}": {
+      "put": {
+        "operationId": "put-link",
+        "summary": "Link a spool",
+        "description": "Links a Materials spool to a spoolbook spool, replacing its link if it has one. Its next amount left is sent. Takes a JSON body and the caller's token.",
+        "parameters": [
+          {
+            "name": "materials_spool",
+            "in": "path",
+            "required": true,
+            "description": "The Materials spool id.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpoolbookSpool"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete-link",
+        "summary": "Unlink a spool",
+        "description": "Removes a Materials spool's link. Updates already queued still go. Takes the caller's token.",
+        "parameters": [
+          {
+            "name": "materials_spool",
+            "in": "path",
+            "required": true,
+            "description": "The Materials spool id.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unlinked."
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools": {
+      "get": {
+        "operationId": "list-spools",
+        "summary": "List Materials spools with their links",
+        "description": "Every Materials spool the caller may see, with its spoolbook link if it has one, for picking what to link.",
+        "responses": {
+          "200": {
+            "description": "The spools.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "spools"
+                  ],
+                  "properties": {
+                    "spools": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SpoolRow"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status": {
+      "get": {
+        "operationId": "read-status",
+        "summary": "What the module is doing",
+        "description": "The spoolbook host it sends to, the library spoolbook names for the token, what to fix in Settings, the updates waiting to go (with the last error of each) and the prints in progress.",
+        "responses": {
+          "200": {
+            "description": "The status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "spoolbook",
+                    "pending",
+                    "printing"
+                  ],
+                  "properties": {
+                    "spoolbook": {
+                      "type": "string",
+                      "description": "The spoolbook host, empty while the settings can't be read."
+                    },
+                    "setup": {
+                      "type": "string",
+                      "description": "What to fix in Settings before anything is sent: a token or library not entered yet, or one spoolbook refuses. Absent once spoolbook takes them."
+                    },
+                    "pending": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      },
+                      "description": "Queued updates, oldest first."
+                    },
+                    "printing": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      },
+                      "description": "Each print in progress, with each tool's spool at its start."
+                    },
+                    "converting": {
+                      "type": "string",
+                      "description": "Why the stored links and queue can't be converted yet, while nothing goes. Absent otherwise."
+                    },
+                    "paused": {
+                      "type": "object",
+                      "description": "While spoolbook refuses the setup (token, role, address): why, and until when nothing goes."
+                    },
+                    "library": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "The library spoolbook says the token belongs to. Absent until spoolbook has taken the token."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/token": {
+      "get": {
+        "operationId": "read-token",
+        "summary": "The caller's token for link changes",
+        "description": "A token bound to the caller, which PUT and DELETE on /links take as the token query parameter, so another site can't change links for them.",
+        "responses": {
+          "200": {
+            "description": "The token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

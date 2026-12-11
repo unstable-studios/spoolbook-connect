@@ -1,0 +1,20 @@
+# This package alone. The three @prusa packages aren't on npm: they come from
+# a prusa-connect checkout at the tag this module targets, which
+# scripts/ui-deps.sh clones into ../.prusa-connect and builds.
+packages:
+  - .
+
+minimumReleaseAge: 4320
+savePrefix: ''
+allowBuilds: {}
+verifyDepsBeforeRun: error
+
+# The SDK and the library linked, the standards copied (linked, its ESLint
+# config would load eslint from the checkout instead of from here).
+overrides:
+  '@prusa/connect': 'link:../.prusa-connect/packages/typescript'
+  '@prusa/connect-ui': 'link:../.prusa-connect/packages/svelte'
+  '@prusa/frontend-standards': 'file:../.prusa-connect/packages/standards'
+
+# @prusa/connect isn't on the public registry, so peers aren't fetched.
+autoInstallPeers: false

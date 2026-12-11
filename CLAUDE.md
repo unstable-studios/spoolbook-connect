@@ -13,6 +13,8 @@ Go isn't installed on the maintainer's host; use podman:
 podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
 sh scripts/release.sh            # release/ and the .tar.gz Connect installs (inside the container)
 sh e2e/run.sh                    # end to end against Connect's demo; see the header for the podman line
+sh scripts/ui-deps.sh            # once: Connect's @prusa packages, built from a checkout (not on npm)
+sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests, bundle
 ```
 
 ## Layout
@@ -23,7 +25,8 @@ sh e2e/run.sh                    # end to end against Connect's demo; see the he
   print's grams (that logic stays here, not shared). No SDK imports; tested
   with `bridgekit.MemKV` and fakes.
 - `internal/connect`: the SDK adapters (record store, Materials'
-  `routes.call`, the event dispatcher, this module's routes and page).
+  `routes.call`, the event dispatcher, this module's routes, and the
+  library read for the Spools page).
 - `internal/setup`: the settings to a client, or a sentence saying what to
   fix; and the token check with spoolbook. No SDK imports.
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,
@@ -32,6 +35,11 @@ sh e2e/run.sh                    # end to end against Connect's demo; see the he
   rename of a stored key adds its old name to `linkRenames` or
   `spoolRenames`). No SDK imports.
 - `pkg/spoolbook`: the token API client. No SDK imports.
+- `ui/`: the browser half, Svelte 5 on Connect's `@prusa/connect-ui` (Spools
+  page, Connection and Matching tabs), registered in `ui/src/index.ts` and
+  declared under `ui.contributes` in `module.yaml`. `client/` is generated
+  from `openapi.json` (`generate-client-sdk -module`); regenerate it when a
+  route changes. UI text goes through `host.t` and `ui/src/locales/en.json`.
 - `module.yaml`, `openapi.json`: checked by tests with the SDK's own parsers.
   `Settings` in `main.go` must match `options` (strict decoding).
 
