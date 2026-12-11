@@ -36,7 +36,7 @@
           "default": {
             "description": "Refused, with a code and a title.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -96,7 +96,7 @@
           "default": {
             "description": "Refused, with a code and a title.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -137,7 +137,7 @@
           "default": {
             "description": "Refused, with a code and a title.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -177,7 +177,7 @@
           "default": {
             "description": "Refused, with a code and a title.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -259,7 +259,7 @@
           "default": {
             "description": "Refused, with a code and a title.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -296,7 +296,7 @@
           "default": {
             "description": "Refused, with a code and a title.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -340,7 +340,7 @@
           "409": {
             "description": "spoolbook-connect/not-set-up: the settings aren't entered or spoolbook refuses them; the title says what to fix.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -350,7 +350,7 @@
           "502": {
             "description": "spoolbook-connect/spoolbook: spoolbook can't be read.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -367,12 +367,17 @@
         "type": "object",
         "required": [
           "code",
+          "status",
           "title"
         ],
         "properties": {
           "code": {
             "type": "string",
             "description": "spoolbook-connect/<reason>"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status."
           },
           "title": {
             "type": "string",

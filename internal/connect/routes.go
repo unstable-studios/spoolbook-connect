@@ -236,9 +236,12 @@ func (rt *Routes) Handler() http.Handler {
 	return mux
 }
 
+// problem is an RFC 9457 problem document. Connect's SDK reads a refusal's
+// code only when code, status and title are all there.
 type problem struct {
-	Code  string `json:"code"`
-	Title string `json:"title"`
+	Code   string `json:"code"`
+	Status int    `json:"status"`
+	Title  string `json:"title"`
 }
 
 func answer(w http.ResponseWriter, status int, body any) {
@@ -248,7 +251,10 @@ func answer(w http.ResponseWriter, status int, body any) {
 }
 
 func refuse(w http.ResponseWriter, status int, code, title string) {
-	answer(w, status, problem{Code: "spoolbook-connect/" + code, Title: title})
+	noStore(w)
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(problem{Code: "spoolbook-connect/" + code, Status: status, Title: title})
 }
 
 // guarded holds a write to what another site can't send: a JSON body (a form

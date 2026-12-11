@@ -436,6 +436,10 @@ func TestLibraryRoute(t *testing.T) {
 	// no settings yet: what to set up, not an error
 	rt.SetSetup("Enter a library token and the library ID in Settings. Nothing is sent until then.")
 	w := do(h, http.MethodGet, "/library", "", "")
+	// Connect's SDK reads the code only from a whole problem document.
+	if ct := w.Header().Get("Content-Type"); ct != "application/problem+json" || !strings.Contains(w.Body.String(), `"status":409`) {
+		t.Errorf("not a problem document: %s %s", ct, w.Body.String())
+	}
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "spoolbook-connect/not-set-up") || !strings.Contains(w.Body.String(), "Enter a library token") {
 		t.Fatalf("not set up = %d %s", w.Code, w.Body)
 	}
