@@ -191,3 +191,22 @@ func TestPairLeavesTheRestUnpaired(t *testing.T) {
 		t.Fatalf("paired %v with no Materials spools", got)
 	}
 }
+
+func TestADoubledTagMatchesNeither(t *testing.T) {
+	lib := spoolbook.Library{Filaments: []spoolbook.LibraryFilament{{
+		ID: "p/pla", Brand: "P", Material: "PLA",
+		Colors: []spoolbook.LibraryColor{{ID: "c", Swatch: []string{"#000000"}}},
+		Spools: []spoolbook.LibrarySpool{{ID: "1", Color: "c", Tag: "T1"}, {ID: "2", Color: "c", Tag: "t1"}},
+	}}}
+
+	d := NewIndex(lib).Match(Spool{UUID: "T1", Source: "printer"}, nil)
+	if d.Rung == Tag {
+		t.Fatalf("a doubled tag matched %+v", d)
+	}
+}
+
+func TestGTINIgnoresZeroPadding(t *testing.T) {
+	if digits("0012345678905") != digits("12345678905") {
+		t.Fatal("a padded GTIN differs")
+	}
+}

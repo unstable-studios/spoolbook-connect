@@ -101,6 +101,8 @@ type Index struct {
 	colors []Color
 	// tags maps a tag to its spoolbook spool's path and color.
 	tags map[string]tagged
+	// doubled is a tag two spools claim; it matches neither.
+	doubled map[string]bool
 }
 
 type tagged struct {
@@ -111,7 +113,7 @@ type tagged struct {
 // NewIndex prepares a library. Finished spools are left out of the tags: a
 // used-up spool is no twin.
 func NewIndex(lib spoolbook.Library) *Index {
-	ix := &Index{tags: map[string]tagged{}}
+	ix := &Index{tags: map[string]tagged{}, doubled: map[string]bool{}}
 	byKey := map[string]int{}
 
 	for _, f := range lib.Filaments {
@@ -140,8 +142,18 @@ func NewIndex(lib spoolbook.Library) *Index {
 				t.color = &ix.colors[i]
 			}
 
-			ix.tags[fold(s.Tag)] = t
+			key := fold(s.Tag)
+			if _, seen := ix.tags[key]; seen {
+				// two spools claim one tag: neither is the tag's spool
+				ix.doubled[key] = true
+			}
+
+			ix.tags[key] = t
 		}
+	}
+
+	for key := range ix.doubled {
+		delete(ix.tags, key)
 	}
 
 	return ix
@@ -314,7 +326,8 @@ func digits(s string) string {
 		}
 	}
 
-	return b.String()
+	// a 12-digit UPC and the same code padded to 13 or 14 digits are one
+	return strings.TrimLeft(b.String(), "0")
 }
 
 // Candidate is a spoolbook spool that may become a twin.
