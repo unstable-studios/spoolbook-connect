@@ -2,6 +2,7 @@ package connect
 
 import (
 	"errors"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 	"net/http"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/pairing"
@@ -54,10 +55,22 @@ func (rt *Routes) startPairing(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, pairing.ErrSettings):
 		refuse(w, http.StatusConflict, "settings", "A library token is entered in Settings. Remove it to pair instead.")
+	case errors.Is(err, pairing.ErrPaired):
+		refuse(w, http.StatusConflict, "paired", "Already paired. Disconnect first to pair with another library.")
 	case err != nil:
 		// the error names spoolbook's answer, never a code or a token
 		rt.log().Warn("could not start pairing", "error", err)
-		refuse(w, http.StatusBadGateway, "spoolbook", "Couldn't reach spoolbook. Check the address in Settings and try again.")
+
+		var e *spoolbook.Error
+
+		switch {
+		case errors.As(err, &e) && e.Status == http.StatusTooManyRequests:
+			refuse(w, http.StatusTooManyRequests, "busy", "spoolbook has too many codes waiting. Try again in 10 minutes.")
+		case errors.As(err, &e) && e.Status != 0:
+			refuse(w, http.StatusBadGateway, "spoolbook", "spoolbook refused a code. Check the address in Settings and try again.")
+		default:
+			refuse(w, http.StatusBadGateway, "spoolbook", "Couldn't reach spoolbook. Check the address in Settings and try again.")
+		}
 	default:
 		answer(w, http.StatusOK, v)
 	}

@@ -40,7 +40,7 @@
   "spoolbook.pairing.open": "Open spoolbook",
   "spoolbook.pairing.cancel": "Cancel",
   "spoolbook.pairing.expired": "Code expired. Pair again for a new one.",
-  "spoolbook.pairing.denied": "Pairing denied in spoolbook.",
+  "spoolbook.pairing.denied": "Pairing denied in spoolbook. Pair again to get a new code.",
   "spoolbook.pairing.paired": "Paired with {library}.",
   "spoolbook.pairing.disconnectOpen": "Disconnect…",
   "spoolbook.pairing.disconnectTitle": "Disconnect from {library}?",

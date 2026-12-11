@@ -116,7 +116,8 @@ func (p *Pairer) Token(ctx context.Context, deviceCode string) (Paired, error) {
 			return Paired{}, ErrPairSlow
 		case "access_denied":
 			return Paired{}, ErrPairDenied
-		default: // expired_token, invalid_request
+		case "expired_token", "invalid_request":
+			// invalid_request: a code spoolbook won't ever take
 			return Paired{}, ErrPairExpired
 		}
 	}

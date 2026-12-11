@@ -72,6 +72,8 @@ func MarkerOf(path string) string { return Marker + path }
 
 // Store keys.
 const (
+	// Prefix holds every twins record.
+	Prefix        = "twins/"
 	stateKey      = "twins/state"
 	pendingPrefix = "twins/pending/"
 	customPrefix  = "twins/custom/"

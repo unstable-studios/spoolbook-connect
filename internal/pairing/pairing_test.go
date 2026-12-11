@@ -3,6 +3,7 @@ package pairing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -306,8 +307,7 @@ func TestUnpairStopsAndRevokesOnceSpoolbookAnswers(t *testing.T) {
 	}
 
 	for {
-		var r revoke
-		if err := bridgekit.GetJSON(ctx, h.kv, revokeKey, &r); err == bridgekit.ErrNotFound {
+		if keys, err := h.kv.List(ctx, revokePrefix); err == nil && len(keys) == 0 {
 			break
 		}
 
@@ -333,5 +333,60 @@ func TestBeginRefusesAVerificationAddressOffSpoolbook(t *testing.T) {
 
 	if v, _ := h.m.View(ctx); v.State != None {
 		t.Fatalf("view %+v", v)
+	}
+}
+
+func TestBeginRefusesWhilePaired(t *testing.T) {
+	h := newHarness(t, &fakeSpoolbook{approve: 1})
+	ctx := context.Background()
+
+	if _, err := h.m.Begin(ctx, ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	h.paired(t)
+
+	if _, err := h.m.Begin(ctx, ctx); !errors.Is(err, ErrPaired) {
+		t.Fatalf("second begin: %v", err)
+	}
+}
+
+func TestAPollForAReplacedCodeDoesNotPair(t *testing.T) {
+	h := newHarness(t, &fakeSpoolbook{approve: 1})
+	ctx := context.Background()
+
+	var once sync.Once
+
+	h.m.Wait = func(ctx context.Context, _ time.Duration) bool {
+		// a newer code lands while this poll waits
+		once.Do(func() {
+			_ = bridgekit.PutJSON(ctx, h.kv, pendingKey, pending{DeviceCode: "newer", Expires: time.Now().Add(time.Minute)})
+		})
+
+		return ctx.Err() == nil
+	}
+
+	if _, err := h.m.Begin(ctx, ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for h.f.revokes.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the stale poll's token was never deleted")
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	select {
+	case p := <-h.connected:
+		t.Fatalf("a stale poll paired: %+v", p)
+	default:
+	}
+
+	var pend pending
+	if err := bridgekit.GetJSON(ctx, h.kv, pendingKey, &pend); err != nil || pend.DeviceCode != "newer" {
+		t.Fatalf("the newer code is gone: %+v %v", pend, err)
 	}
 }

@@ -157,7 +157,16 @@ func run() error {
 	// twins) runs while connected; disconnecting stops it.
 	sess := &session{
 		ctx: ctx, routes: routes, runner: runner, log: log,
-		run: func(sctx context.Context, client *spoolbook.Client, settings string) {
+		run: func(sctx context.Context, client *spoolbook.Client, library, settings string) {
+			// links, updates waiting and twins belong to one library: a
+			// different one starts from nothing
+			if err := bridgekit.Belongs(sctx, kv, library, twins.Prefix); err != nil {
+				log.Warn("could not clear the last library's records", "error", err)
+				routes.SetSetup(setup.StoreDown)
+
+				return
+			}
+
 			go deliver(sctx, b.Outbox, client, settings, wake, log)
 			go twin(sctx, runner, routes, nudge, log)
 		},
@@ -166,7 +175,8 @@ func run() error {
 	serves[wirerpc.MethodConfigure] = wirerpc.Configure(func(_ context.Context, held Settings) error {
 		// plugin.configure comes once, before any other call
 		once.Do(func() {
-			fromSettings := strings.TrimSpace(held.Token) != "" || strings.TrimSpace(held.Library) != ""
+			// a token in Settings wins; a library ID alone is ignored
+			fromSettings := strings.TrimSpace(held.Token) != ""
 
 			pair := &pairing.Manager{
 				KV: kv, URL: held.SpoolbookURL, FromSettings: fromSettings, Log: log,
@@ -177,7 +187,7 @@ func run() error {
 						return
 					}
 
-					sess.start(client, bridgekit.SettingsHash(p.URL, p.Library, p.Token))
+					sess.start(client, p.Library, bridgekit.SettingsHash(p.URL, p.Library, p.Token), setup.PairRefused)
 				},
 				Disconnect: func() { sess.stop(setup.NotPaired) },
 			}
@@ -211,7 +221,7 @@ func run() error {
 				return
 			}
 
-			sess.start(client, bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token))
+			sess.start(client, strings.TrimSpace(held.Library), bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token), setup.Refused)
 		})
 
 		return nil
@@ -413,7 +423,7 @@ type session struct {
 	routes *connect.Routes
 	runner *twins.Runner
 	log    *slog.Logger
-	run    func(ctx context.Context, client *spoolbook.Client, settings string)
+	run    func(ctx context.Context, client *spoolbook.Client, library, settings string)
 
 	mu        sync.Mutex
 	converted bool
@@ -423,7 +433,9 @@ type session struct {
 
 // start connects: the routes read the library, and once the records are
 // converted, delivery and twins run.
-func (s *session) start(client *spoolbook.Client, settings string) {
+// refused is what the Connection tab says when spoolbook refuses the token:
+// where to fix it depends on where it came from.
+func (s *session) start(client *spoolbook.Client, library, settings, refused string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -440,9 +452,29 @@ func (s *session) start(client *spoolbook.Client, settings string) {
 	s.runner.Use(client)
 	s.log.Info("sending to spoolbook", "host", client.Host())
 
-	go setup.Probe(sctx, client, s.routes.SetSetup, s.routes.SetLibraryName, s.log, setup.DefaultWaits)
+	// a check still running when this session stops says nothing after
+	live := func(do func()) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 
-	run := func() { s.run(sctx, client, settings) }
+		if sctx.Err() == nil {
+			do()
+		}
+	}
+
+	setSetup := func(why string) {
+		if why == setup.Refused {
+			why = refused
+		}
+
+		live(func() { s.routes.SetSetup(why) })
+	}
+
+	setName := func(self spoolbook.Self) { live(func() { s.routes.SetLibraryName(self) }) }
+
+	go setup.Probe(sctx, client, setSetup, setName, s.log, setup.DefaultWaits)
+
+	run := func() { s.run(sctx, client, library, settings) }
 	if s.converted {
 		run()
 	} else {
@@ -462,6 +494,8 @@ func (s *session) stop(why string) {
 
 	s.waiting = nil
 	s.routes.SetLibrary(nil)
+	s.routes.SetHost("")
+	s.routes.ClearLibraryName()
 	s.runner.Use(nil)
 	s.routes.SetSetup(why)
 	s.log.Info("disconnected from spoolbook")

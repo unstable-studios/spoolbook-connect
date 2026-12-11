@@ -29,6 +29,8 @@ const (
 	Refused          = "spoolbook refused the token for this library. Check Token and Library in Settings, or create a new token in spoolbook."
 	NotSpoolbook     = "Spoolbook url doesn't answer like spoolbook. Check it in Settings."
 	Unreachable      = "Can't check the token with spoolbook. Trying again."
+	StoreDown        = "Can't read this module's records. Restart the module in Connect."
+	PairRefused      = "spoolbook refused this pairing's token. Disconnect and pair again."
 )
 
 // Waits are how long Probe waits between checks: while spoolbook can't

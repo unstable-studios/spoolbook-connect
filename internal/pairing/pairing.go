@@ -11,6 +11,7 @@ package pairing
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -25,8 +26,9 @@ import (
 const (
 	pairedKey  = "pairing"
 	pendingKey = "pairing/pending"
-	revokeKey  = "pairing/revoke"
-	installKey = "pairing/install"
+	// revokePrefix holds one record per token to delete in spoolbook.
+	revokePrefix = "pairing/revoke/"
+	installKey   = "pairing/install"
 )
 
 // ServerName names the token in spoolbook.
@@ -89,6 +91,8 @@ var (
 	ErrSettings = errors.New("pairing: the token in Settings is used")
 	// ErrNotPaired refuses a disconnect with nothing paired.
 	ErrNotPaired = errors.New("pairing: not paired")
+	// ErrPaired refuses a new code while paired: disconnect first.
+	ErrPaired = errors.New("pairing: already paired")
 )
 
 // Manager pairs, keeps the pairing and disconnects.
@@ -96,8 +100,8 @@ type Manager struct {
 	KV bridgekit.KV
 	// URL is the spoolbook address from Settings.
 	URL string
-	// FromSettings is set when Settings hold a token and library: they win,
-	// and pairing is refused.
+	// FromSettings is set when Settings hold a token: it wins, and pairing
+	// is refused.
 	FromSettings bool
 	// Connect starts sending with a pairing; Disconnect stops it.
 	Connect    func(Paired)
@@ -110,9 +114,12 @@ type Manager struct {
 	// Wait is how long to sleep between polls; tests swap it.
 	Wait func(ctx context.Context, d time.Duration) bool
 
-	mu    sync.Mutex
-	poll  context.CancelFunc
-	ended string
+	// mu holds the pending code's swaps: a poll for an older code neither
+	// pairs nor ends the newer one.
+	mu       sync.Mutex
+	poll     context.CancelFunc
+	ended    string
+	revoking bool
 }
 
 func (m *Manager) now() time.Time {
@@ -183,7 +190,7 @@ func (m *Manager) Load(ctx context.Context) (*Paired, error) {
 // retries a revoke spoolbook didn't take. It returns at once; ctx bounds the
 // work it starts.
 func (m *Manager) Resume(ctx context.Context) error {
-	go m.revokeLoop(ctx)
+	m.startRevoke(ctx)
 
 	if m.FromSettings {
 		return nil
@@ -261,6 +268,12 @@ func (m *Manager) Begin(ctx, background context.Context) (View, error) {
 		return View{}, ErrSettings
 	}
 
+	if p, err := m.Load(ctx); err != nil {
+		return View{}, err
+	} else if p != nil {
+		return View{}, ErrPaired
+	}
+
 	pairer, err := m.pairer(m.URL)
 	if err != nil {
 		return View{}, err
@@ -282,13 +295,16 @@ func (m *Manager) Begin(ctx, background context.Context) (View, error) {
 		Expires: m.now().Add(time.Duration(start.ExpiresIn) * time.Second),
 	}
 
-	if err := bridgekit.PutJSON(ctx, m.KV, pendingKey, pend); err != nil {
+	m.mu.Lock()
+	err = bridgekit.PutJSON(ctx, m.KV, pendingKey, pend)
+	if err == nil {
+		m.ended = ""
+	}
+	m.mu.Unlock()
+
+	if err != nil {
 		return View{}, err
 	}
-
-	m.mu.Lock()
-	m.ended = ""
-	m.mu.Unlock()
 
 	m.startPoll(background, pend)
 
@@ -298,13 +314,21 @@ func (m *Manager) Begin(ctx, background context.Context) (View, error) {
 // Cancel stops a pending code.
 func (m *Manager) Cancel(ctx context.Context) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if m.poll != nil {
 		m.poll()
 		m.poll = nil
 	}
-	m.mu.Unlock()
 
 	return ignoreMissing(m.KV.Delete(ctx, pendingKey))
+}
+
+// current says code is still the pending one. Call with mu held.
+func (m *Manager) current(ctx context.Context, code string) bool {
+	var pend pending
+
+	return bridgekit.GetJSON(ctx, m.KV, pendingKey, &pend) == nil && pend.DeviceCode == code
 }
 
 func (m *Manager) startPoll(ctx context.Context, pend pending) {
@@ -341,8 +365,12 @@ func (m *Manager) pollLoop(ctx context.Context, cancel context.CancelFunc, pend 
 			every += spoolbook.SlowDown
 			continue
 		case errors.Is(err, spoolbook.ErrPairExpired), errors.Is(err, spoolbook.ErrPairDenied):
-			m.end(ctx, map[bool]string{true: Denied, false: Expired}[errors.Is(err, spoolbook.ErrPairDenied)])
+			m.end(ctx, pend.DeviceCode, map[bool]string{true: Denied, false: Expired}[errors.Is(err, spoolbook.ErrPairDenied)])
 			return
+		case retryAfter(err) > 0:
+			// spoolbook asked to wait (429): wait as long before the next poll
+			m.wait(ctx, retryAfter(err))
+			continue
 		case ctx.Err() != nil:
 			continue // stopped or expired: the loop ends below
 		case err != nil:
@@ -355,12 +383,27 @@ func (m *Manager) pollLoop(ctx context.Context, cancel context.CancelFunc, pend 
 
 		// the pairing must outlive this poll's deadline
 		store := context.WithoutCancel(ctx)
-		if err := bridgekit.PutJSON(store, m.KV, pairedKey, p); err != nil {
+
+		m.mu.Lock()
+		if !m.current(store, pend.DeviceCode) {
+			m.mu.Unlock()
+			// a newer code or a cancel replaced this one: its token goes
+			m.queueRevoke(store, p)
+
+			return
+		}
+
+		err = bridgekit.PutJSON(store, m.KV, pairedKey, p)
+		if err == nil {
+			_ = ignoreMissing(m.KV.Delete(store, pendingKey))
+		}
+		m.mu.Unlock()
+
+		if err != nil {
 			m.log().Error("could not keep the pairing", "error", err)
 			return
 		}
 
-		_ = ignoreMissing(m.KV.Delete(store, pendingKey))
 		m.log().Info("paired with spoolbook", "host", hostOf(p.URL), "library", p.Library)
 		m.Connect(p)
 
@@ -368,16 +411,23 @@ func (m *Manager) pollLoop(ctx context.Context, cancel context.CancelFunc, pend 
 	}
 
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		m.end(context.WithoutCancel(ctx), Expired)
+		m.end(ctx, pend.DeviceCode, Expired)
 	}
 }
 
-func (m *Manager) end(ctx context.Context, why string) {
-	m.mu.Lock()
-	m.ended = why
-	m.mu.Unlock()
+// end ends code's pairing with why, unless a newer code replaced it.
+func (m *Manager) end(ctx context.Context, code, why string) {
+	ctx = context.WithoutCancel(ctx)
 
-	_ = ignoreMissing(m.KV.Delete(context.WithoutCancel(ctx), pendingKey))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.current(ctx, code) {
+		return
+	}
+
+	m.ended = why
+	_ = ignoreMissing(m.KV.Delete(ctx, pendingKey))
 }
 
 // Unpair stops sending, forgets the pairing, and deletes its token in
@@ -399,7 +449,7 @@ func (m *Manager) Unpair(ctx, background context.Context) error {
 
 	// keep the token to revoke before forgetting it, so a crash between
 	// the two still revokes it
-	if err := bridgekit.PutJSON(ctx, m.KV, revokeKey, revoke{URL: p.URL, Token: p.Token, Library: p.Library}); err != nil {
+	if err := bridgekit.PutJSON(ctx, m.KV, revokeKeyOf(p.Token), revoke{URL: p.URL, Token: p.Token, Library: p.Library}); err != nil {
 		return err
 	}
 
@@ -408,10 +458,40 @@ func (m *Manager) Unpair(ctx, background context.Context) error {
 	}
 
 	m.Disconnect()
-
-	go m.revokeLoop(background)
+	m.startRevoke(background)
 
 	return nil
+}
+
+// revokeKeyOf is one token's revoke record: a hash, never the token.
+func revokeKeyOf(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return revokePrefix + hex.EncodeToString(sum[:16])
+}
+
+// queueRevoke deletes a token this module won't use.
+func (m *Manager) queueRevoke(ctx context.Context, p Paired) {
+	if err := bridgekit.PutJSON(ctx, m.KV, revokeKeyOf(p.Token), revoke{URL: p.URL, Token: p.Token, Library: p.Library}); err != nil {
+		m.log().Error("could not keep a token to delete", "error", err)
+		return
+	}
+
+	m.startRevoke(ctx)
+}
+
+// startRevoke runs the revoke loop, one at a time: a running loop picks up
+// a record added since on its next pass.
+func (m *Manager) startRevoke(ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.revoking {
+		return
+	}
+
+	m.revoking = true
+
+	go m.revokeLoop(ctx)
 }
 
 // RevokeMax caps the wait between revoke attempts.
@@ -421,27 +501,47 @@ func (m *Manager) revokeLoop(ctx context.Context) {
 	wait := 15 * time.Second
 
 	for {
-		var r revoke
+		// listed under mu: a record added after an empty list starts a
+		// new loop
+		m.mu.Lock()
+		keys, err := m.KV.List(ctx, revokePrefix)
+		if err == nil && len(keys) == 0 || ctx.Err() != nil {
+			m.revoking = false
+			m.mu.Unlock()
 
-		err := bridgekit.GetJSON(ctx, m.KV, revokeKey, &r)
-		if errors.Is(err, bridgekit.ErrNotFound) {
 			return
 		}
+		m.mu.Unlock()
 
-		if err == nil {
-			err = m.revokeOnce(ctx, r)
-		}
+		failed := err != nil
 
-		if err == nil {
-			_ = ignoreMissing(m.KV.Delete(ctx, revokeKey))
+		for _, k := range keys {
+			var r revoke
+			if err := bridgekit.GetJSON(ctx, m.KV, k, &r); err != nil {
+				failed = failed || !errors.Is(err, bridgekit.ErrNotFound)
+				continue
+			}
+
+			if err := m.revokeOnce(ctx, r); err != nil {
+				m.log().Warn("could not delete a token in spoolbook; trying again", "error", err, "in", wait)
+				failed = true
+
+				continue
+			}
+
+			_ = ignoreMissing(m.KV.Delete(ctx, k))
 			m.log().Info("token deleted in spoolbook", "host", hostOf(r.URL))
-
-			return
 		}
 
-		m.log().Warn("could not delete the token in spoolbook; trying again", "error", err, "in", wait)
+		if !failed {
+			continue
+		}
 
 		if !m.wait(ctx, wait) {
+			m.mu.Lock()
+			m.revoking = false
+			m.mu.Unlock()
+
 			return
 		}
 
@@ -491,4 +591,13 @@ func ignoreMissing(err error) error {
 	}
 
 	return err
+}
+
+func retryAfter(err error) time.Duration {
+	var e *spoolbook.Error
+	if errors.As(err, &e) {
+		return e.RetryAfter
+	}
+
+	return 0
 }

@@ -94,6 +94,14 @@ func (rt *Routes) SetLibraryName(self spoolbook.Self) {
 	rt.lib.name = &LibraryName{ID: self.Library.ID, Name: self.Library.Name}
 }
 
+// ClearLibraryName forgets it, on disconnect.
+func (rt *Routes) ClearLibraryName() {
+	rt.lib.mu.Lock()
+	defer rt.lib.mu.Unlock()
+
+	rt.lib.name = nil
+}
+
 func (rt *Routes) libraryName() *LibraryName {
 	rt.lib.mu.Lock()
 	defer rt.lib.mu.Unlock()
