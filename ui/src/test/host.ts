@@ -7,7 +7,11 @@
 // an Authorization header are all readable here.
 import { PrusaConnect } from '@prusa/connect';
 import { registerCatalogue, translateFor } from '@prusa/connect-ui/i18n';
-import type { ModuleHost, SectionProps } from '@prusa/connect-ui/slots';
+import type {
+  CardProps,
+  ModuleHost,
+  SectionProps,
+} from '@prusa/connect-ui/slots';
 import {
   buildRegister,
   noComponents,
@@ -32,6 +36,7 @@ export interface Registered {
   components: Record<string, Component<never>>;
   deviceCard: Record<string, Component<SectionProps['device-card']>>;
   deviceSection: Record<string, Component<SectionProps['device-section']>>;
+  cards: Record<string, Component<CardProps>>;
   settings: Record<string, Component<SectionProps['settings']>>;
 }
 
@@ -102,6 +107,7 @@ export const stubHost = (
     components: {},
     deviceCard: {},
     deviceSection: {},
+    cards: {},
     settings: {},
   };
 
@@ -157,6 +163,9 @@ export const stubHost = (
             SectionProps['settings']
           >;
         }
+      },
+      card: (id, component) => {
+        registered.cards[id] = component;
       },
       action: () => undefined,
       component: (name, component) => {

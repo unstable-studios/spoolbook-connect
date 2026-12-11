@@ -68,3 +68,10 @@ ui:
     device_section:
       - id: tools
         title: spoolbook
+    cards:
+      - id: grams
+        title: Filament left
+        description: Grams left in the spoolbook library, by material.
+        icon: spool
+        size: {w: 4, h: 4}
+        least: {w: 2, h: 3}

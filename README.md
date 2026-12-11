@@ -229,6 +229,10 @@ or later, Node 22 and pnpm 11).
    Spools page for one that isn't). `GET /printers/{device_id}/tools` is the
    same as JSON. It reads Materials, not spoolbook.
 
+5. **On a dashboard.** Add the **Filament left** card: the grams left in the
+   library by material, over the spools not used up, from the same
+   once-a-minute read as the Spools page.
+
 ## Upgrading and downgrading
 
 On every start the module rewrites the links and queued updates an older
@@ -297,7 +301,7 @@ spoolbook:
   (`device:<id>`), as Materials itself reads it, and `routes.call` to
   Materials' `/printers/tools` and `/spools` works as the module itself and
   for the person signed in.
-- The browser half's Spools page, tabs and printer section, in Chromium
+- The browser half's Spools page, tabs, printer section and card, in Chromium
   against a stub host (`ui/`, `pnpm run check`), and the host installing the
   bundle.
 - Prints reach spoolbook with the token, file name, date, tool and print id;
@@ -364,7 +368,7 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
   older releases stored. No SDK imports, so another
   bridge (Spoolman, OctoPrint) can import it.
 - `ui/`: the browser half (Svelte 5 on `@prusa/connect-ui`): the Spools
-  page, the Connection tab and the printer section. `client/` is its client for
+  page, the Connection tab, the printer section and the dashboard card. `client/` is its client for
   this module's routes, generated from `openapi.json` by Connect's
   `generate-client-sdk -module`. Connect's `@prusa` packages aren't on npm:
   `sh scripts/ui-deps.sh` clones Connect at the tag into `.prusa-connect/`
