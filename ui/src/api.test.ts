@@ -11,6 +11,7 @@ const writes: Record<string, (api: Api) => Promise<unknown>> = {
   link: (api) =>
     api.link(7, { brand: 'prusament', filament: 'pla', spool: 's1' }),
   unlink: (api) => api.unlink(7),
+  create: (api) => api.create(7),
   picks: (api) => api.picks({ skip: [] }),
   apply: (api) => api.apply(),
   dismiss: (api) => api.dismiss(),
