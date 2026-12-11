@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.2](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.1...v0.3.2) (2026-12-11)
+
+
+### Features
+
+* **match:** decide a materials spool's spoolbook color and twin ([#54](https://github.com/unstable-studios/spoolbook-connect/issues/54)) ([a764cf9](https://github.com/unstable-studios/spoolbook-connect/commit/a764cf9b07454c5b6e027ff9c6be8aca0f0bc0a2))
+* **pairing:** pair with a spoolbook library by code, and disconnect ([#59](https://github.com/unstable-studios/spoolbook-connect/issues/59)) ([242a62c](https://github.com/unstable-studios/spoolbook-connect/commit/242a62c771e023dd3be6c20257c6aff2ccd08ddd))
+* **review:** review and apply the first sync on the spools page ([#58](https://github.com/unstable-studios/spoolbook-connect/issues/58)) ([82786b1](https://github.com/unstable-studios/spoolbook-connect/commit/82786b16b20bfd06f6de22ed1303b8a846ea8b59))
+* **twins:** carry used up and archived to the twin, once ([#57](https://github.com/unstable-studios/spoolbook-connect/issues/57)) ([df72b19](https://github.com/unstable-studios/spoolbook-connect/commit/df72b19e896bebe57ae7ff8dd4a712c873e6357d))
+* **twins:** give materials spools a spoolbook twin and merge tag spools ([#56](https://github.com/unstable-studios/spoolbook-connect/issues/56)) ([eb924ce](https://github.com/unstable-studios/spoolbook-connect/commit/eb924ce27730ed1ea67ba38759f3ed6416373191))
+* **twins:** give spoolbook spools a materials twin ([#55](https://github.com/unstable-studios/spoolbook-connect/issues/55)) ([033ec48](https://github.com/unstable-studios/spoolbook-connect/commit/033ec485a12cf618853e24650d5182e2426f8767))
+
+
+### Documentation
+
+* **upstream:** draft the materials writes and module status ask ([#60](https://github.com/unstable-studios/spoolbook-connect/issues/60)) ([f56142a](https://github.com/unstable-studios/spoolbook-connect/commit/f56142adab3d0a8257e6d67e8e41d00e92a65fd7))
+
 ## [0.3.1](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.0...v0.3.1) (2026-12-11)
 
 
