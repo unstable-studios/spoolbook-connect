@@ -9,6 +9,7 @@
 package pairing
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -296,6 +297,12 @@ func (m *Manager) Begin(ctx, background context.Context) (View, error) {
 	}
 
 	m.mu.Lock()
+	// a code approved while this one was asked for paired in the meantime
+	if p, lerr := m.Load(ctx); lerr != nil || p != nil {
+		m.mu.Unlock()
+		return View{}, cmp.Or(lerr, ErrPaired)
+	}
+
 	err = bridgekit.PutJSON(ctx, m.KV, pendingKey, pend)
 	if err == nil {
 		m.ended = ""
@@ -385,7 +392,7 @@ func (m *Manager) pollLoop(ctx context.Context, cancel context.CancelFunc, pend 
 		store := context.WithoutCancel(ctx)
 
 		m.mu.Lock()
-		if !m.current(store, pend.DeviceCode) {
+		if held, lerr := m.Load(store); !m.current(store, pend.DeviceCode) || lerr != nil || held != nil {
 			m.mu.Unlock()
 			// a newer code or a cancel replaced this one: its token goes
 			m.queueRevoke(store, p)
@@ -518,7 +525,8 @@ func (m *Manager) revokeLoop(ctx context.Context) {
 		for _, k := range keys {
 			var r revoke
 			if err := bridgekit.GetJSON(ctx, m.KV, k, &r); err != nil {
-				failed = failed || !errors.Is(err, bridgekit.ErrNotFound)
+				// listed but unreadable: wait rather than spin
+				failed = true
 				continue
 			}
 

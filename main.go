@@ -157,18 +157,18 @@ func run() error {
 	// twins) runs while connected; disconnecting stops it.
 	sess := &session{
 		ctx: ctx, routes: routes, runner: runner, log: log,
-		run: func(sctx context.Context, client *spoolbook.Client, library, settings string) {
+		run: func(sctx context.Context, client *spoolbook.Client, library, settings string) error {
 			// links, updates waiting and twins belong to one library: a
 			// different one starts from nothing
 			if err := bridgekit.Belongs(sctx, kv, library, twins.Prefix); err != nil {
 				log.Warn("could not clear the last library's records", "error", err)
-				routes.SetSetup(setup.StoreDown)
-
-				return
+				return err
 			}
 
 			go deliver(sctx, b.Outbox, client, settings, wake, log)
 			go twin(sctx, runner, routes, nudge, log)
+
+			return nil
 		},
 	}
 
@@ -423,7 +423,7 @@ type session struct {
 	routes *connect.Routes
 	runner *twins.Runner
 	log    *slog.Logger
-	run    func(ctx context.Context, client *spoolbook.Client, library, settings string)
+	run    func(ctx context.Context, client *spoolbook.Client, library, settings string) error
 
 	mu        sync.Mutex
 	converted bool
@@ -474,7 +474,13 @@ func (s *session) start(client *spoolbook.Client, library, settings, refused str
 
 	go setup.Probe(sctx, client, setSetup, setName, s.log, setup.DefaultWaits)
 
-	run := func() { s.run(sctx, client, library, settings) }
+	run := func() {
+		// a library whose records can't be sorted isn't connected: nothing
+		// may read or write the last library's records for it
+		if err := s.run(sctx, client, library, settings); err != nil {
+			s.stopLocked(setup.StoreDown)
+		}
+	}
 	if s.converted {
 		run()
 	} else {
@@ -487,6 +493,11 @@ func (s *session) stop(why string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.stopLocked(why)
+}
+
+// stopLocked is stop, with s.mu held.
+func (s *session) stopLocked(why string) {
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
