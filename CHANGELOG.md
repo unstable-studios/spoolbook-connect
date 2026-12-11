@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.5](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.4...v0.3.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ui:** keep the printer section steady, and show only tools in use ([#72](https://github.com/unstable-studios/spoolbook-connect/issues/72)) ([3d8a4c3](https://github.com/unstable-studios/spoolbook-connect/commit/3d8a4c3f0646c3e3fab40ad9e58a6bbdb673d1b9))
+
 ## [0.3.4](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.3...v0.3.4) (2026-12-11)
 
 
