@@ -1,21 +1,24 @@
 #!/bin/sh
 # Makes the prusa-connect checkout the browser half builds against: Connect's
-# @prusa packages aren't on npm. Clones the tag into .prusa-connect (once) and
-# builds the SDK and the component library.
+# @prusa packages aren't on npm. Clones the pinned commit into .prusa-connect
+# (once), checks it is that commit, and builds the SDK and the component
+# library. The commit, not the tag, is what's trusted: a tag can be moved.
 #
-#   sh scripts/ui-deps.sh            # PRUSA_CONNECT_REF overrides the tag
+#   sh scripts/ui-deps.sh
 set -eu
 
-REF=${PRUSA_CONNECT_REF:-v0.1.0-beta.3}
+# v0.1.0-beta.3
+REF=v0.1.0-beta.3
+COMMIT=8093c2177599e245d4ff8aac558e201fd8fa5dde
 DIR=.prusa-connect
 
-if [ ! -d "$DIR/.git" ]; then
+if [ ! -e "$DIR" ]; then
 	git clone --quiet --depth 1 --branch "$REF" https://github.com/prusa3d/prusa-connect.git "$DIR"
 fi
 
-have=$(git -C "$DIR" describe --tags --exact-match 2>/dev/null || echo unknown)
-if [ "$have" != "$REF" ]; then
-	echo "$DIR is at $have, not $REF: delete it and run this again" >&2
+have=$(git -C "$DIR" rev-parse HEAD)
+if [ "$have" != "$COMMIT" ]; then
+	echo "$DIR is at $have, not $COMMIT ($REF): delete it and run this again" >&2
 	exit 1
 fi
 
