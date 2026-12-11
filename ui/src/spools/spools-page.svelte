@@ -248,6 +248,15 @@
         ...failedCreates,
         { id: row.id, why: refusalText(err, t) },
       ];
+      // linked or gone meanwhile: the list is out of date
+      const code = refusalCode(err);
+      if (
+        code === 'spoolbook-connect/linked' ||
+        code === 'spoolbook-connect/not-free' ||
+        code === 'spoolbook-connect/store'
+      ) {
+        await Promise.all([readSpools(), readLibrary()]);
+      }
     } finally {
       busy = busy.filter((id) => id !== row.id);
       picked = picked.filter((p) => p.id !== row.id);
@@ -386,6 +395,8 @@
               {#each visible.slice(0, shown) as group (group.key)}
                 {@const colorName = colorNames.get(group.key)}
                 {@const swatch = swatchOf(group, library, linkedTo)}
+                <!-- the library's name for a color it drew, else the nearest -->
+                {@const shownColor = swatch.name ?? colorName}
                 {@const headingId = `spoolbook-group-${group.key.replace(/[^a-z0-9]/gi, '-')}`}
                 <section
                   class="flex flex-col gap-3"
@@ -397,16 +408,13 @@
                     class="flex flex-wrap items-center gap-2 text-sm font-semibold"
                   >
                     <GroupSwatch
-                      swatch={{ ...swatch, name: swatch.name ?? colorName }}
+                      swatch={{ ...swatch, name: shownColor }}
                       material={group.material}
                       multicolor={t('spoolbook.spools.multicolor')}
                     />
                     <span>
-                      {titleOf(
-                        group.brand,
-                        group.material,
-                        colorName ?? swatch.name,
-                      ) || t('spoolbook.spools.unknownMaterial')}
+                      {titleOf(group.brand, group.material, shownColor) ||
+                        t('spoolbook.spools.unknownMaterial')}
                     </span>
                     {#if group.unlinked > 0}
                       <Badge variant="secondary">

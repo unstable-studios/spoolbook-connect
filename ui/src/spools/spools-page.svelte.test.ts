@@ -435,4 +435,45 @@ describe('the first sync review', () => {
       `${MOUNT}/spools/12/create?token=tok`,
     ]);
   });
+
+  it('reads the spools again when a create finds the spool linked', async () => {
+    const free = {
+      id: 12,
+      uuid: 'u12',
+      brand_name: 'Polymaker',
+      material_name: 'PLA',
+    };
+    const linked = {
+      ...free,
+      link: { brand: 'polymaker', filament: 'pla', spool: 's4' },
+    };
+    const stub = started([
+      { status: 200, body: { spools: [free] } },
+      { status: 200, body: { revision: 3, rows: [] } },
+      { status: 200, body: { ...PLAN, review: false } },
+      { status: 200, body: { token: 'tok' } },
+      {
+        status: 409,
+        body: {
+          code: 'spoolbook-connect/linked',
+          status: 409,
+          title: 'This spool is linked already.',
+        },
+        contentType: 'application/problem+json',
+      },
+      { status: 200, body: { spools: [linked] } },
+      { status: 200, body: { revision: 3, rows: [] } },
+    ]);
+    await opened(stub);
+
+    await page
+      .getByRole('button', { name: 'Create Materials spool #12 in Spoolbook' })
+      .click();
+    await expect
+      .element(page.getByText('polymaker/pla/s4'))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: /Create Materials spool/ }))
+      .not.toBeInTheDocument();
+  });
 });

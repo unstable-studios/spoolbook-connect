@@ -121,6 +121,13 @@ describe('titleOf', () => {
       'Prusament PLA Galaxy Black',
     );
     expect(titleOf(undefined, '', undefined)).toBe('');
+    // whole words only: "Red" isn't in "Tri-Colored"
+    expect(titleOf('Eryone', 'Silk Tri-Colored PLA', 'Red')).toBe(
+      'Eryone Silk Tri-Colored PLA Red',
+    );
+    expect(titleOf('Sunlu', 'Flash Orange', 'Ash')).toBe(
+      'Sunlu Flash Orange Ash',
+    );
   });
 });
 

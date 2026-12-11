@@ -190,11 +190,17 @@ export const matches = (
  * holds an earlier one takes its place.
  */
 export const titleOf = (...parts: readonly (string | undefined)[]): string => {
+  const words = (s: string | undefined) => fold(s).split(/\s+/).filter(Boolean);
+  // whether `inner`'s words run, in order, inside `outer`'s
+  const holds = (outer: string[], inner: string[]) =>
+    inner.length > 0 &&
+    outer.some((_, i) => inner.every((w, k) => outer[i + k] === w));
+
   const out: string[] = [];
   for (const part of parts) {
-    const p = fold(part);
-    if (p === '' || out.some((o) => fold(o).includes(p))) continue;
-    const kept = out.filter((o) => !p.includes(fold(o)));
+    const p = words(part);
+    if (p.length === 0 || out.some((o) => holds(words(o), p))) continue;
+    const kept = out.filter((o) => !holds(p, words(o)));
     out.length = 0;
     out.push(...kept, part ?? '');
   }
