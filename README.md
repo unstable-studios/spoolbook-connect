@@ -236,13 +236,15 @@ spool 0 and never writes it, so they work again after you upgrade. A link you
 change while on 0.2.x is converted at the next start of a newer release. What
 a rollback costs:
 
-- Every update the newer release had queued is dropped: amounts, prints (the
-  history with their grams) and tool loads and unloads. 0.2.x can't read them.
-  No later weight change brings a dropped print back.
-- Linked spools don't sync while on 0.2.x. It queues each update for a spool
-  with an empty brand, and drops it when it's due.
+- Every update the newer release had queued is dropped: amounts, prints
+  with the grams each used, tool loads and unloads, and spools marked used up.
+  0.2.x finds no brand in them and drops them. No later weight change brings
+  a dropped print back.
+- Spools linked before the rollback don't sync while on 0.2.x. It queues each
+  of their updates for a spool with an empty brand, and drops it when it's
+  due. Prints made on 0.2.x are lost. Link a spool again on 0.2.x to sync it.
 - After you upgrade again, a dropped amount goes again only once the weight
-  changes: the link still holds the amount sent before the rollback.
+  changes: the link still holds the amount last queued before the rollback.
 
 ## Delivery
 
