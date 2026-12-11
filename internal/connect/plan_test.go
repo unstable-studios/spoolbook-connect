@@ -189,6 +189,10 @@ func TestCreateSpoolRoute(t *testing.T) {
 	sb := &makes{refuse: "Can't add a gradient yet"}
 	rt.Twins.Use(sb)
 
+	relinked := 0
+	count := func(context.Context, int64, *bridgekit.Link) error { relinked++; return nil }
+	rt.Twins.Relinked, rt.Relinked = count, count
+
 	if w := do(h, http.MethodPost, "/spools/1/create", j, "{}"); w.Code != http.StatusForbidden {
 		t.Fatalf("without the token: %d", w.Code)
 	}
@@ -211,6 +215,11 @@ func TestCreateSpoolRoute(t *testing.T) {
 	// the color the plan matched, as a sync would send it
 	if got := sb.sent[len(sb.sent)-1].Target; got.Color != "prusament/pla" || got.Variant != "galaxy-black" {
 		t.Fatalf("target %+v", got)
+	}
+
+	// the printer's tool marks move once, as for a link made by hand
+	if relinked != 1 {
+		t.Fatalf("relinked %d times", relinked)
 	}
 
 	if w := do(h, http.MethodPost, "/spools/1/create"+q, j, "{}"); w.Code != http.StatusConflict {

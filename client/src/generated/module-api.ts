@@ -267,7 +267,7 @@ export interface paths {
         put?: never;
         /**
          * Add a spool to Spoolbook
-         * @description Adds a Materials spool with no link to Spoolbook, as a sync adds a spool picked to be added, and links it. The picks aren't changed. Takes an empty JSON body and the caller's token.
+         * @description Adds a Materials spool with no link to Spoolbook, as a sync adds a spool picked to be added (the color matched or picked, else what Materials knows of it), and links it. The picks aren't changed. Takes an empty JSON body and the caller's token.
          */
         post: operations["create-spool"];
         delete?: never;
@@ -1291,7 +1291,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/linked, /not-free or /not-set-up: the spool is linked already, isn't in stock, or no library is connected. */
+            /** @description spoolbook-connect/linked, /not-free, /planned, /running or /not-set-up: the spool is linked already, isn't in stock, the next sync links it, the first sync is running, or no library is connected. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1300,7 +1300,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/create, /spoolbook or /materials: Spoolbook didn't add the spool (its reason is the title), or Spoolbook or Materials can't be read. */
+            /** @description spoolbook-connect/create, /spoolbook or /store: Spoolbook didn't add the spool (its reason is the title), Spoolbook can't be reached or read, or the spool was added but the link or what a create needs couldn't be read or kept. */
             502: {
                 headers: {
                     [name: string]: unknown;

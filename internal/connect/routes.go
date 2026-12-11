@@ -431,10 +431,12 @@ func (rt *Routes) createSpool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	before := rt.linkOf(r.Context(), id)
-	_, err = rt.Twins.Create(r.Context(), *lib, id)
+	path, err := rt.Twins.Create(r.Context(), *lib, id)
 
-	var refused *twins.CreateError
+	var (
+		refused  *twins.CreateError
+		unlinked *twins.LinkError
+	)
 
 	switch {
 	case errors.Is(err, twins.ErrLinked):
@@ -443,27 +445,40 @@ func (rt *Routes) createSpool(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, twins.ErrNotFree):
 		refuse(w, http.StatusConflict, "not-free", "This spool isn't in stock in Materials.")
 		return
+	case errors.Is(err, twins.ErrPlanned):
+		refuse(w, http.StatusConflict, "planned", "The next sync links this spool to its Spoolbook spool.")
+		return
+	case errors.Is(err, twins.ErrApplying):
+		refuse(w, http.StatusConflict, "running", "The first sync is running. Try again when it finishes.")
+		return
+	case errors.Is(err, twins.ErrNoSpoolbook):
+		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't reach Spoolbook. Try again in a minute.")
+		return
 	case errors.As(err, &refused):
-		rt.log().Warn("spoolbook didn't add the spool", "spool", id, "reason", refused.Reason)
 		refuse(w, http.StatusBadGateway, "create", sentence(refused.Reason))
+		return
+	case errors.As(err, &unlinked):
+		rt.log().Warn("spoolbook added the spool but the link wasn't kept", "spool", id, "path", unlinked.Path, "error", err)
+		rt.libraryChanged()
+		refuse(w, http.StatusBadGateway, "store", "Spoolbook has the new spool, but Connect couldn't link it. Pick it from the list.")
 		return
 	case err != nil:
 		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
-		refuse(w, http.StatusBadGateway, "materials", "Can't read the spools from Materials. Try again.")
+		refuse(w, http.StatusBadGateway, "store", "Try again.")
 		return
 	}
 
-	// the library has a spool more: the next read asks spoolbook
-	rt.lib.mu.Lock()
-	rt.lib.read = time.Time{}
-	rt.lib.mu.Unlock()
-
-	rt.relinked(r.Context(), id, before)
+	rt.libraryChanged()
 
 	link, err := rt.Links.Get(r.Context(), id)
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "store", "Connect couldn't read the new link. Reload the page.")
-		return
+		// it is linked: answer what was made
+		parts := strings.SplitN(path, "/", 3)
+		for len(parts) < 3 {
+			parts = append(parts, "")
+		}
+		link = bridgekit.Link{OutsideSpool: id, Spool: spoolbook.Spool{Brand: parts[0], Filament: parts[1], Spool: parts[2]}}
 	}
 
 	answer(w, http.StatusOK, link)
