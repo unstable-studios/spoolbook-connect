@@ -136,14 +136,14 @@
               {/if}
               {#if tool.page}
                 <a
-                  class="text-sm hover:underline"
+                  class="text-sm text-link underline-offset-4 hover:underline"
                   href={tool.page}
                   target="_blank"
                   rel="noopener noreferrer">{t('spoolbook.printer.open')}</a
                 >
               {:else if !tool.link}
                 <a
-                  class="text-sm hover:underline"
+                  class="text-sm text-link underline-offset-4 hover:underline"
                   href={host.pageHref('spools')}
                   >{t('spoolbook.printer.link')}</a
                 >

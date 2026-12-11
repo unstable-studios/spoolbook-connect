@@ -81,6 +81,40 @@ describe("the printer's section", () => {
       .toHaveAttribute('href', `/m/${NAMESPACE}/spools`);
   });
 
+  it('offers no link for a linked spool while no library is set up', async () => {
+    const unpaged = { ...LINKED, page: undefined };
+    await opened([{ status: 200, body: { tools: [unpaged] } }]);
+
+    await expect.element(page.getByText('640 g left')).toBeInTheDocument();
+    expect(page.getByRole('link').elements()).toHaveLength(0);
+  });
+
+  it('reads again for another printer', async () => {
+    const stub = stubHost([
+      { status: 200, body: { tools: [LINKED] } },
+      {
+        status: 200,
+        body: {
+          tools: [
+            { ...LINKED, device_id: 'core-one-blue', remaining_weight_g: 90 },
+          ],
+        },
+      },
+    ]);
+    void setup(stub.host);
+    const shown = await render(stub.registered.deviceSection.tools!, {
+      props: { deviceId: 'core-one-red' },
+    });
+    await expect.element(page.getByText('640 g left')).toBeInTheDocument();
+
+    await shown.rerender({ deviceId: 'core-one-blue' });
+    await expect.element(page.getByText('90 g left')).toBeInTheDocument();
+    expect(stub.calls.map((c) => new URL(c.url, 'http://x').pathname)).toEqual([
+      expect.stringContaining('/printers/core-one-red/tools'),
+      expect.stringContaining('/printers/core-one-blue/tools'),
+    ]);
+  });
+
   it('says when the printer has no tools', async () => {
     await opened([{ status: 200, body: { tools: [] } }]);
 

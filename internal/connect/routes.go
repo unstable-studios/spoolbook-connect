@@ -470,7 +470,7 @@ func (rt *Routes) rows(ctx context.Context, principal string) ([]SpoolRow, error
 func (rt *Routes) listSpools(w http.ResponseWriter, r *http.Request) {
 	rows, err := rt.rows(r.Context(), routesapi.PrincipalOf(r))
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "materials", "Can't read Materials' spools. Is Materials installed and running?")
+		refuse(w, http.StatusBadGateway, "materials", "Can't read Materials' spools. Start Materials, then try again.")
 		return
 	}
 

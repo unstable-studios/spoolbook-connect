@@ -32,16 +32,17 @@ type ToolRow struct {
 
 // printerTools answers GET /printers/{device_id}/tools: each tool of one
 // printer, its spool and that spool's link. It reads no library: a moved
-// link is known from the last read the Spools page made.
+// link is known from the last read the Spools page made, and spoolbook's
+// spool page follows a move by itself when it isn't.
 func (rt *Routes) printerTools(w http.ResponseWriter, r *http.Request) {
 	if rt.Tools == nil {
-		refuse(w, http.StatusServiceUnavailable, "materials", "Can't read Materials' tools. Is Materials installed and running?")
+		refuse(w, http.StatusServiceUnavailable, "materials", "Can't read Materials' tools. Start Materials, then try again.")
 		return
 	}
 
 	tools, err := rt.Tools.PrinterTools(r.Context(), routesapi.PrincipalOf(r), r.PathValue("device_id"))
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "materials", "Can't read Materials' tools. Is Materials installed and running?")
+		refuse(w, http.StatusBadGateway, "materials", "Can't read Materials' tools. Start Materials, then try again.")
 		return
 	}
 
