@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect from the paired library
+         * @description Stops sending, forgets the pairing, and deletes its token in spoolbook (retried until spoolbook answers). Links stay.
+         */
+        post: operations["disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/library": {
         parameters: {
             query?: never;
@@ -63,6 +83,34 @@ export interface paths {
          * @description Removes a Materials spool's link. Updates already queued still go. Takes the caller's token.
          */
         delete: operations["delete-link"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pairing with a spoolbook library
+         * @description Whether the module is paired, the code to enter while pairing, or that Settings hold a token.
+         */
+        get: operations["read-pairing"];
+        put?: never;
+        /**
+         * Start pairing
+         * @description Asks spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.
+         */
+        post: operations["start-pairing"];
+        /**
+         * Cancel a pending code
+         * @description Stops polling for the pending code's token.
+         */
+        delete: operations["cancel-pairing"];
         options?: never;
         head?: never;
         patch?: never;
@@ -421,6 +469,29 @@ export interface components {
         JobAnswer: {
             job: components["schemas"]["Job"] | null;
         };
+        /** @description Where pairing with a spoolbook library stands. Never the token or the device code. */
+        Pairing: {
+            /**
+             * @description settings: a token is entered in Settings, which wins.
+             * @enum {string}
+             */
+            state: "none" | "pending" | "paired" | "settings";
+            /** @description The spoolbook host. */
+            host?: string;
+            /** @description The code to enter in spoolbook, XXXX-XXXX, while pending. */
+            user_code?: string;
+            /** @description Where to enter it. */
+            verification_uri?: string;
+            /** Format: date-time */
+            expires?: string;
+            library?: string;
+            library_name?: string;
+            /**
+             * @description Why the last code gave no token.
+             * @enum {string}
+             */
+            ended?: "expired" | "denied";
+        };
     };
     responses: never;
     parameters: never;
@@ -430,6 +501,63 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    disconnect: {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/settings or /not-paired: the token is entered in Settings, or nothing is paired. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "read-library": {
         parameters: {
             query?: never;
@@ -567,6 +695,151 @@ export interface operations {
             };
             /** @description Refused, with a code and a title. */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "read-pairing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pairing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pairing"];
+                };
+            };
+            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "start-pairing": {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pairing"];
+                };
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/settings: a library token is entered in Settings. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "cancel-pairing": {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Canceled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

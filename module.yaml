@@ -48,12 +48,12 @@ options:
     type: secret
     summary: >-
       A library token from spoolbook, under Manage libraries, then API tokens.
-      Nothing is sent until it's entered.
+      Leave it empty to pair from the Connection tab instead.
   - key: library
     type: string
     summary: >-
-      The spoolbook library ID the token belongs to. Nothing is sent until it's
-      entered.
+      The spoolbook library ID the token belongs to. Leave it empty to pair
+      from the Connection tab instead.
 ui:
   entry: ui/index.js
   library: '>=0.0.1 <1.0.0'

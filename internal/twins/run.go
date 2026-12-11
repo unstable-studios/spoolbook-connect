@@ -72,6 +72,8 @@ func MarkerOf(path string) string { return Marker + path }
 
 // Store keys.
 const (
+	// Prefix holds every twins record.
+	Prefix        = "twins/"
 	stateKey      = "twins/state"
 	pendingPrefix = "twins/pending/"
 	customPrefix  = "twins/custom/"
@@ -100,7 +102,9 @@ type Runner struct {
 	KV        bridgekit.KV
 	Links     *bridgekit.Links
 	Materials Materials
-	Spoolbook Spoolbook
+	// spoolbook is the library's client, nil while not connected (Use).
+	spoolbook   Spoolbook
+	spoolbookMu sync.RWMutex
 	// Finish queues marking a spoolbook spool used up (the outbox).
 	Finish func(ctx context.Context, spool spoolbook.Spool) error
 	// Relinked runs after a link is made, as the link routes do.
@@ -636,7 +640,8 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 		rep.Failed = append(rep.Failed, Failure{Action: a, Reason: reason})
 	}
 
-	if r.Spoolbook == nil {
+	sb := r.client()
+	if sb == nil {
 		for _, a := range actions {
 			fail(a, "not connected to spoolbook")
 		}
@@ -693,7 +698,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 		return rep
 	}
 
-	res, err := r.Spoolbook.Create(ctx, send)
+	res, err := sb.Create(ctx, send)
 	if err != nil {
 		for _, a := range sent {
 			fail(a, err.Error())
@@ -809,4 +814,19 @@ func spoolIn(stock []MSpool, id int64) (MSpool, bool) {
 	}
 
 	return MSpool{}, false
+}
+
+// Use sets the library's client: on connecting, and nil on disconnecting.
+func (r *Runner) Use(sb Spoolbook) {
+	r.spoolbookMu.Lock()
+	defer r.spoolbookMu.Unlock()
+
+	r.spoolbook = sb
+}
+
+func (r *Runner) client() Spoolbook {
+	r.spoolbookMu.RLock()
+	defer r.spoolbookMu.RUnlock()
+
+	return r.spoolbook
 }

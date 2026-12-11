@@ -18,6 +18,7 @@ export type PlanGroup = components['schemas']['PlanGroup'];
 export type PlanAction = components['schemas']['PlanAction'];
 export type Picks = components['schemas']['Picks'];
 export type Job = components['schemas']['Job'];
+export type Pairing = components['schemas']['Pairing'];
 export type Status =
   operations['read-status']['responses']['200']['content']['application/json'];
 
@@ -35,6 +36,10 @@ export interface Api {
   apply(): Promise<Job | null>;
   dismiss(): Promise<void>;
   job(signal?: AbortSignal): Promise<Job | null>;
+  pairing(signal?: AbortSignal): Promise<Pairing>;
+  pair(): Promise<Pairing>;
+  cancelPairing(): Promise<void>;
+  disconnect(): Promise<void>;
 }
 
 export const apiOn = (host: ModuleHost): Api => {
@@ -78,6 +83,15 @@ export const apiOn = (host: ModuleHost): Api => {
       await routes.dismissPlan({ query: { token: await tokenNow() } });
     },
     job: async (signal) => (await routes.readPlanJob({}, signal)).job ?? null,
+    pairing: (signal) => routes.readPairing({}, signal),
+    pair: async () =>
+      routes.startPairing({ query: { token: await tokenNow() } }),
+    cancelPairing: async () => {
+      await routes.cancelPairing({ query: { token: await tokenNow() } });
+    },
+    disconnect: async () => {
+      await routes.disconnect({ query: { token: await tokenNow() } });
+    },
   };
 };
 

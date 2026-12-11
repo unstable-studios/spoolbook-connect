@@ -86,3 +86,99 @@ describe('the connection tab', () => {
       .toBeInTheDocument();
   });
 });
+
+describe('pairing', () => {
+  it('shows the code to enter while pending', async () => {
+    await opened([
+      {
+        status: 200,
+        body: {
+          state: 'pending',
+          host: 'spoolbook.unstablestudios.com',
+          user_code: 'BCDF-GHJK',
+          verification_uri: 'https://spoolbook.unstablestudios.com/app/pair',
+          expires: '2099-01-01T12:00:00Z',
+        },
+      },
+      { status: 200, body: { ...STATUS, library: undefined, setup: 'Pair.' } },
+    ]);
+
+    await expect.element(page.getByText('BCDF-GHJK')).toBeInTheDocument();
+    await expect
+      .element(page.getByRole('link', { name: 'Open spoolbook' }))
+      .toHaveAttribute(
+        'href',
+        'https://spoolbook.unstablestudios.com/app/pair',
+      );
+  });
+
+  it('starts pairing with the form token', async () => {
+    const stub = await opened([
+      {
+        status: 200,
+        body: { state: 'none', host: 'spoolbook.unstablestudios.com' },
+      },
+      { status: 200, body: { ...STATUS, library: undefined, setup: 'Pair.' } },
+      { status: 200, body: { token: '1.abc' } },
+      { status: 200, body: { state: 'pending', user_code: 'BCDF-GHJK' } },
+      { status: 200, body: { state: 'pending', user_code: 'BCDF-GHJK' } },
+      { status: 200, body: STATUS },
+    ]);
+
+    await page.getByRole('button', { name: 'Pair with spoolbook' }).click();
+
+    await expect.element(page.getByText('BCDF-GHJK')).toBeInTheDocument();
+    const start = stub.calls.find(
+      (c) => c.method === 'POST' && c.url.includes('/pairing'),
+    );
+    expect(start?.url).toContain('token=1.abc');
+  });
+
+  it('asks before disconnecting', async () => {
+    const stub = await opened([
+      {
+        status: 200,
+        body: {
+          state: 'paired',
+          library: 'lib_0123456789abcdef',
+          library_name: 'Shop',
+        },
+      },
+      { status: 200, body: STATUS },
+      { status: 200, body: { token: '1.abc' } },
+      { status: 204, body: null },
+      { status: 200, body: { state: 'none' } },
+      { status: 200, body: { ...STATUS, library: undefined, setup: 'Pair.' } },
+    ]);
+
+    await expect
+      .element(page.getByText('Paired with Shop.'))
+      .toBeInTheDocument();
+    await page.getByRole('button', { name: 'Disconnect…' }).click();
+    await expect
+      .element(page.getByText('Disconnect from Shop?'))
+      .toBeInTheDocument();
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+
+    await expect
+      .element(page.getByRole('button', { name: 'Pair with spoolbook' }))
+      .toBeInTheDocument();
+    expect(
+      stub.calls.some(
+        (c) => c.method === 'POST' && c.url.includes('/disconnect'),
+      ),
+    ).toBe(true);
+  });
+
+  it('stays out of the way when Settings hold a token', async () => {
+    await opened([
+      { status: 200, body: { state: 'settings' } },
+      { status: 200, body: STATUS },
+    ]);
+
+    await expect.element(page.getByText('Shop')).toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Pair with spoolbook' }))
+      .not.toBeInTheDocument();
+  });
+});

@@ -130,24 +130,37 @@ or later, Node 22 and pnpm 11).
 
 ## Set up
 
-1. **Make a token in spoolbook.** Open Manage libraries and pick the
-   library. Under API tokens, enter a name (for example "Prusa Connect"),
-   select **Create token** and copy the token: it is shown once.
-2. **Set the module's options** under Settings, Extensions, spoolbook,
-   Settings (or in the instance's `config:` block). Open **Set up Prusa
-   Connect** in spoolbook's API tokens card to copy the library id and
-   address:
+1. **Pair with a library.** Open the **Connection** tab, beside Settings
+   under Settings, Extensions, spoolbook, and select **Pair with spoolbook**.
+   It shows a code: select **Open spoolbook**, enter the code there and pick
+   the library. The tab notices the approval within a few seconds and starts
+   sending. The code lasts 10 minutes. The token the module gets is kept in
+   its store and never shown; spoolbook lists it under the library's API
+   tokens as "Prusa Connect Local". **Disconnect…** stops sending, deletes the
+   token in spoolbook (retried until spoolbook answers) and keeps the links,
+   for pairing again. Pairing talks to `spoolbook_url`, which is
+   `https://spoolbook.unstablestudios.com` unless you run your own.
+2. **Or enter a token instead.** Make one in spoolbook under Manage
+   libraries, API tokens, and enter it with the library id under Settings,
+   Extensions, spoolbook, Settings (or in the instance's `config:` block).
+   **Set up Prusa Connect** in spoolbook's API tokens card copies the
+   library id and address:
 
    | option | what | default |
    | --- | --- | --- |
-   | `token` | the token from step 1 (stored as a secret) | none |
+   | `token` | a library token (stored as a secret) | none |
    | `library` | the library id | none |
    | `spoolbook_url` | `https://spoolbook.unstablestudios.com` unless you run your own | `https://spoolbook.unstablestudios.com` |
 
-   None is required, so the module starts on a fresh install. Until
-   `token` and `library` are entered it sends nothing, and the
-   **Connection** tab beside Settings, and `GET /status` (`setup`), say what
-   to enter. Once they are, it asks spoolbook who the token is
+   Settings win: while a token is entered, pairing is off, and removing it
+   (then restarting the module) brings it back. A library id alone is
+   ignored. Connecting to a different library than last time clears the
+   links, the updates waiting and the twins, and the first sync is reviewed
+   again. None is required, so the
+   module starts on a fresh install and the **Connection** tab and
+   `GET /status` (`setup`) say what to do.
+
+   Either way, the module then asks spoolbook who the token is
    (`GET /api/libraries/:id/token`), writing nothing, and shows the
    library's name on the Connection tab.
    A wrong token or library, an address that redirects, or one that isn't
@@ -199,6 +212,9 @@ or later, Node 22 and pnpm 11).
    curl -H "$A" $M/plan
    curl -H "$A" -H 'Content-Type: application/json' -X POST "$M/plan/apply?token=$T" -d '{}'
    curl -H "$A" $M/plan/job
+   curl -H "$A" $M/pairing
+   curl -H "$A" -H 'Content-Type: application/json' -X POST "$M/pairing?token=$T" -d '{}'
+   curl -H "$A" -H 'Content-Type: application/json' -X POST "$M/disconnect?token=$T" -d '{}'
    curl -H "Authorization: Bearer $PCL_TOKEN" $M/status
    ```
 
@@ -273,6 +289,9 @@ spoolbook:
 
 Not verified yet:
 
+- **Pairing against spoolbook.** Built against spoolbook's device pairing
+  (unstable-studios/spoolbook#597) and tested against a stand-in; not yet
+  run against spoolbook itself.
 - **Writes to Materials.** The module adds, archives and merges Materials
   spools and adds custom materials through `routes.call` as itself. Read
   from Connect's source (a call without a person runs as the module, with no

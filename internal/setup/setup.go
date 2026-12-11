@@ -19,6 +19,7 @@ import (
 // The messages a person sees. Settings labels each option by its key:
 // token is "Token", library "Library", spoolbook_url "Spoolbook url".
 const (
+	NotPaired        = "Pair with a spoolbook library on the Connection tab. Nothing is sent until then."
 	NoTokenNoLibrary = "Enter a library token and the library ID in Settings. Nothing is sent until then."
 	NoToken          = "Enter a library token in Settings. Nothing is sent until then."
 	NoLibrary        = "Enter the library ID in Settings. Nothing is sent until then."
@@ -28,6 +29,8 @@ const (
 	Refused          = "spoolbook refused the token for this library. Check Token and Library in Settings, or create a new token in spoolbook."
 	NotSpoolbook     = "Spoolbook url doesn't answer like spoolbook. Check it in Settings."
 	Unreachable      = "Can't check the token with spoolbook. Trying again."
+	StoreDown        = "Can't read this module's records. Restart the module in Connect."
+	PairRefused      = "spoolbook refused this pairing's token. Disconnect and pair again."
 )
 
 // Waits are how long Probe waits between checks: while spoolbook can't

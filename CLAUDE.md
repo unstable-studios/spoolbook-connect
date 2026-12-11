@@ -38,6 +38,9 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
   Spools page); Review later only hides the review. A
   Materials create carries `spoolbook: <path>` as its first notes line, so a
   lost answer is found, not made twice. No SDK imports.
+- `internal/pairing`: pairing with a library by code (spoolbook's device
+  pairing), keeping the token in the store, and disconnecting (revoking the
+  token, retried). Options win when set. No SDK imports.
 - `internal/setup`: the settings to a client, or a sentence saying what to
   fix; and the token check with spoolbook. No SDK imports.
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,

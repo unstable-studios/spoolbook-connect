@@ -103,3 +103,42 @@ func (m *MemKV) List(_ context.Context, prefix string) ([]string, error) {
 
 	return keys, nil
 }
+
+// libraryKey holds the spoolbook library the records belong to.
+const libraryKey = "library"
+
+// Belongs says the records are for library. Records kept for another one
+// (its links, the updates waiting for it, and the extra prefixes, such as
+// twins) are deleted first; with none noted, what is kept is taken as this
+// library's.
+func Belongs(ctx context.Context, kv KV, library string, extra ...string) error {
+	raw, err := kv.Get(ctx, libraryKey)
+
+	switch {
+	case err == nil && string(raw) == library:
+		return nil
+	case err == nil:
+		for _, prefix := range append([]string{linkPrefix, outboxPrefix, badPrefix}, extra...) {
+			keys, err := kv.List(ctx, prefix)
+			if err != nil {
+				return err
+			}
+
+			for _, k := range keys {
+				if err := kv.Delete(ctx, k); err != nil && !errors.Is(err, ErrNotFound) {
+					return err
+				}
+			}
+		}
+
+		for _, k := range []string{seqKey, pauseKey} {
+			if err := kv.Delete(ctx, k); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+	case !errors.Is(err, ErrNotFound):
+		return err
+	}
+
+	return kv.Put(ctx, libraryKey, []byte(library))
+}

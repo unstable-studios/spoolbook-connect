@@ -7,17 +7,21 @@ import type { operations } from "./module-api.js";
 /** Every operation the document declares, keyed by its operationId. */
 export const operationTable = {
   "apply-plan": { id: "apply-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply", response: "json", anonymous: false },
+  "cancel-pairing": { id: "cancel-pairing", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", response: "none", anonymous: false },
   "delete-link": { id: "delete-link", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", response: "none", anonymous: false },
+  "disconnect": { id: "disconnect", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect", response: "none", anonymous: false },
   "dismiss-plan": { id: "dismiss-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss", response: "none", anonymous: false },
   "list-links": { id: "list-links", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links", response: "json", anonymous: false },
   "list-spools": { id: "list-spools", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools", response: "json", anonymous: false },
   "put-link": { id: "put-link", method: "PUT", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", body: "application/json", response: "json", anonymous: false },
   "put-plan-picks": { id: "put-plan-picks", method: "PUT", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/picks", body: "application/json", response: "json", anonymous: false },
   "read-library": { id: "read-library", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/library", response: "json", anonymous: false },
+  "read-pairing": { id: "read-pairing", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", response: "json", anonymous: false },
   "read-plan": { id: "read-plan", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan", response: "json", anonymous: false },
   "read-plan-job": { id: "read-plan-job", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/job", response: "json", anonymous: false },
   "read-status": { id: "read-status", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status", response: "json", anonymous: false },
   "read-token": { id: "read-token", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/token", response: "json", anonymous: false },
+  "start-pairing": { id: "start-pairing", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing", response: "json", anonymous: false },
 } as const satisfies Record<string, Operation>;
 
 /** The routes of module com.github.aux.unstable-studios.spoolbook-connect, one method per operation, bound to one transport. */
@@ -35,6 +39,18 @@ export interface Operations {
   ): Promise<operations["apply-plan"]["responses"][202]["content"]["application/json"]>;
 
   /**
+   * DELETE /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing
+   *
+   * Cancel a pending code
+   */
+  cancelPairing(
+    request: {
+      query: operations["cancel-pairing"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
    * DELETE /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}
    *
    * Unlink a spool
@@ -43,6 +59,18 @@ export interface Operations {
     request: {
       path: operations["delete-link"]["parameters"]["path"];
       query: operations["delete-link"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
+   * POST /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect
+   *
+   * Disconnect from the paired library
+   */
+  disconnect(
+    request: {
+      query: operations["disconnect"]["parameters"]["query"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -117,6 +145,16 @@ export interface Operations {
   ): Promise<operations["read-library"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing
+   *
+   * Pairing with a spoolbook library
+   */
+  readPairing(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["read-pairing"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan
    *
    * The plan that gives every spool a twin
@@ -155,22 +193,38 @@ export interface Operations {
     request?: Record<string, never>,
     signal?: AbortSignal,
   ): Promise<operations["read-token"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * POST /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing
+   *
+   * Start pairing
+   */
+  startPairing(
+    request: {
+      query: operations["start-pairing"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["start-pairing"]["responses"][200]["content"]["application/json"]>;
 }
 
 /** bindOperations closes every operation over the transport that sends it. */
 export function bindOperations(transport: Transport): Operations {
   return {
     applyPlan: (request, signal) => transport.call(operationTable["apply-plan"], request, signal),
+    cancelPairing: (request, signal) => transport.call(operationTable["cancel-pairing"], request, signal),
     deleteLink: (request, signal) => transport.call(operationTable["delete-link"], request, signal),
+    disconnect: (request, signal) => transport.call(operationTable["disconnect"], request, signal),
     dismissPlan: (request, signal) => transport.call(operationTable["dismiss-plan"], request, signal),
     listLinks: (request = {}, signal) => transport.call(operationTable["list-links"], request, signal),
     listSpools: (request = {}, signal) => transport.call(operationTable["list-spools"], request, signal),
     putLink: (request, signal) => transport.call(operationTable["put-link"], request, signal),
     putPlanPicks: (request, signal) => transport.call(operationTable["put-plan-picks"], request, signal),
     readLibrary: (request = {}, signal) => transport.call(operationTable["read-library"], request, signal),
+    readPairing: (request = {}, signal) => transport.call(operationTable["read-pairing"], request, signal),
     readPlan: (request = {}, signal) => transport.call(operationTable["read-plan"], request, signal),
     readPlanJob: (request = {}, signal) => transport.call(operationTable["read-plan-job"], request, signal),
     readStatus: (request = {}, signal) => transport.call(operationTable["read-status"], request, signal),
     readToken: (request = {}, signal) => transport.call(operationTable["read-token"], request, signal),
+    startPairing: (request, signal) => transport.call(operationTable["start-pairing"], request, signal),
   };
 }
