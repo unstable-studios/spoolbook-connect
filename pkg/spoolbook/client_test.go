@@ -282,7 +282,7 @@ func TestParseRetryAfter(t *testing.T) {
 // 400 bad_request means the token got past the check; 401, 403 or a redirect
 // is refused; 5xx, 429 or the network is try again; anything else isn't
 // spoolbook.
-func TestCheck(t *testing.T) {
+func TestSelf(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -291,10 +291,10 @@ func TestCheck(t *testing.T) {
 		class  Class
 		ok     bool
 	}{
-		{http.StatusBadRequest, `{"error":"bad_request","message":"the body must be JSON"}`, 0, true},
-		{http.StatusBadRequest, `<html>bad request</html>`, Permanent, false},
-		{http.StatusNotFound, `{"error":"not_found"}`, Permanent, false},
+		{http.StatusOK, `{"library":{"id":"` + testLibrary + `","name":"Shop"},"token":{"id":"0123456789abcdef","name":"Connect"}}`, 0, true},
 		{http.StatusOK, `ok`, Permanent, false},
+		{http.StatusOK, `{}`, Permanent, false},
+		{http.StatusNotFound, `{"error":"not_found"}`, Permanent, false},
 		{http.StatusMethodNotAllowed, ``, Permanent, false},
 		{http.StatusUnauthorized, `{"error":"unauthorized"}`, Pause, false},
 		{http.StatusForbidden, `{"error":"forbidden"}`, Pause, false},
@@ -302,11 +302,10 @@ func TestCheck(t *testing.T) {
 		{http.StatusServiceUnavailable, ``, Retry, false},
 		{http.StatusTooManyRequests, `{"error":"rate_limited"}`, Retry, false},
 	} {
-		var body, path, auth string
+		var method, path, auth string
 
 		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-			raw, _ := io.ReadAll(r.Body)
-			body, path, auth = string(raw), r.URL.Path, r.Header.Get("Authorization")
+			method, path, auth = r.Method, r.URL.Path, r.Header.Get("Authorization")
 
 			switch tc.status {
 			case http.StatusMovedPermanently:
@@ -319,14 +318,14 @@ func TestCheck(t *testing.T) {
 			_, _ = w.Write([]byte(tc.body))
 		})
 
-		err := c.Check(context.Background())
-		if body != "null" || path != "/api/libraries/"+testLibrary+"/spools/_check/_check/_check" || auth != "Bearer "+testToken {
-			t.Errorf("%d: sent %q to %s with %q", tc.status, body, path, auth)
+		self, err := c.Self(context.Background())
+		if method != http.MethodGet || path != "/api/libraries/"+testLibrary+"/token" || auth != "Bearer "+testToken {
+			t.Errorf("%d: %s %s with %q", tc.status, method, path, auth)
 		}
 
 		if tc.ok {
-			if err != nil {
-				t.Errorf("%d: %v", tc.status, err)
+			if err != nil || self.Library.Name != "Shop" || self.Token.Name != "Connect" {
+				t.Errorf("%d: %+v, %v", tc.status, self, err)
 			}
 
 			continue
@@ -339,6 +338,10 @@ func TestCheck(t *testing.T) {
 			continue
 		}
 
+		if strings.Contains(err.Error(), testToken) {
+			t.Errorf("%d: the token is in the error", tc.status)
+		}
+
 		if tc.status == http.StatusMovedPermanently && failure.Location != "https://new.example/" {
 			t.Errorf("location = %q", failure.Location)
 		}
@@ -346,14 +349,10 @@ func TestCheck(t *testing.T) {
 		if tc.status == http.StatusTooManyRequests && failure.RetryAfter != 2*time.Minute {
 			t.Errorf("retry after = %v", failure.RetryAfter)
 		}
-
-		if strings.Contains(err.Error(), testToken) {
-			t.Error("the error carries the token")
-		}
 	}
 }
 
-func TestCheckNetworkErrorRetries(t *testing.T) {
+func TestSelfNetworkErrorRetries(t *testing.T) {
 	t.Parallel()
 
 	c, err := New("http://127.0.0.1:1", testToken, testLibrary)
@@ -362,7 +361,47 @@ func TestCheckNetworkErrorRetries(t *testing.T) {
 	}
 
 	var failure *Error
-	if err := c.Check(context.Background()); !errors.As(err, &failure) || failure.Class != Retry {
+	if _, err := c.Self(context.Background()); !errors.As(err, &failure) || failure.Class != Retry {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLibrary(t *testing.T) {
+	t.Parallel()
+
+	var query string
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		if r.URL.Path != "/api/libraries/"+testLibrary+"/spools" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		if r.URL.Query().Get("since") == "7" {
+			_, _ = w.Write([]byte(`{"revision":7,"unchanged":true}`))
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"revision":7,"filaments":[{"id":"prusament/pla","brand":"Prusament","name":"PLA","material":"PLA",
+			"colors":[{"id":"galaxy-black","name":"Galaxy Black","swatch":["#3D3E3D"],"sizes":[{"id":"1kg","net_weight":1000,"codes":["8594173675124"]}]}],
+			"spools":[{"id":"s1","color":"galaxy-black","size":"1kg","remaining":640.5,"net_weight":1000}]}],
+			"moved":[{"from":"prusament/pla-old/s1","to":"prusament/pla/s1"}]}`))
+	})
+
+	lib, err := c.Library(context.Background(), 0)
+	if err != nil || query != "" {
+		t.Fatalf("Library(0) = %v, query %q", err, query)
+	}
+
+	f := lib.Filaments[0]
+	if lib.Revision != 7 || f.ID != "prusament/pla" || f.Colors[0].Sizes[0].Codes[0] != "8594173675124" ||
+		*f.Spools[0].Remaining != 640.5 || lib.Moved[0].To != "prusament/pla/s1" {
+		t.Errorf("Library(0) = %+v", lib)
+	}
+
+	lib, err = c.Library(context.Background(), 7)
+	if err != nil || query != "since=7" || !lib.Unchanged || lib.Filaments != nil {
+		t.Errorf("Library(7) = %+v, %v, query %q", lib, err, query)
 	}
 }

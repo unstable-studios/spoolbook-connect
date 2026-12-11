@@ -76,24 +76,30 @@ func Client(baseURL, token, library string) (*spoolbook.Client, string) {
 	return client, ""
 }
 
-// Checker asks spoolbook whether it takes the token.
+// Checker asks spoolbook who the token is.
 type Checker interface {
-	Check(ctx context.Context) error
+	Self(ctx context.Context) (spoolbook.Self, error)
 }
 
 // Probe checks the token until spoolbook takes it, and reports what to fix
 // (empty once it's taken). It only reports: delivery runs beside it, and the
 // outbox pauses on a refusal as it always has. A 429 that asks for longer
 // than the next retry gets it. A refusal is checked again too, because it can
-// clear with no change here (a role given back in spoolbook). It returns
-// true once the token is taken, false when ctx ends.
-func Probe(ctx context.Context, c Checker, report func(string), log *slog.Logger, w Waits) bool {
+// clear with no change here (a role given back in spoolbook). Once the
+// token is taken it hands taken (if set) who spoolbook says it is, and
+// returns true; it returns false when ctx ends.
+func Probe(ctx context.Context, c Checker, report func(string), taken func(spoolbook.Self), log *slog.Logger, w Waits) bool {
 	retry, refused := w.Retry, w.Refused
 
 	for {
-		err := c.Check(ctx)
+		self, err := c.Self(ctx)
 		if err == nil {
 			report("")
+
+			if taken != nil {
+				taken(self)
+			}
+
 			return true
 		}
 
