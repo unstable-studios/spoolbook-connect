@@ -34,7 +34,8 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
   other, grouped by color) and the runner that makes it, through the
   `Materials` adapter (`internal/connect/materials_write.go`: Materials'
   writes aren't its public contract, so they all go through there). Nothing is
-  made in the background until the first plan is applied or put off. A
+  made in the background until the first plan is applied (Apply on the
+  Spools page); Review later only hides the review. A
   Materials create carries `spoolbook: <path>` as its first notes line, so a
   lost answer is found, not made twice. No SDK imports.
 - `internal/setup`: the settings to a client, or a sentence saying what to

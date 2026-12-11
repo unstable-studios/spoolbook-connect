@@ -12,6 +12,12 @@ import {
 export type SpoolRow = components['schemas']['SpoolRow'];
 export type LibraryRow = components['schemas']['LibraryRow'];
 export type SpoolbookSpool = components['schemas']['SpoolbookSpool'];
+export type PlanAnswer = components['schemas']['PlanAnswer'];
+export type Plan = components['schemas']['Plan'];
+export type PlanGroup = components['schemas']['PlanGroup'];
+export type PlanAction = components['schemas']['PlanAction'];
+export type Picks = components['schemas']['Picks'];
+export type Job = components['schemas']['Job'];
 export type Status =
   operations['read-status']['responses']['200']['content']['application/json'];
 
@@ -24,6 +30,11 @@ export interface Api {
   ): Promise<{ rows: LibraryRow[]; stale: boolean }>;
   link(materialsSpool: number, spool: SpoolbookSpool): Promise<void>;
   unlink(materialsSpool: number): Promise<void>;
+  plan(signal?: AbortSignal): Promise<PlanAnswer>;
+  picks(picks: Picks): Promise<PlanAnswer>;
+  apply(): Promise<Job | null>;
+  dismiss(): Promise<void>;
+  job(signal?: AbortSignal): Promise<Job | null>;
 }
 
 export const apiOn = (host: ModuleHost): Api => {
@@ -57,6 +68,16 @@ export const apiOn = (host: ModuleHost): Api => {
         query: { token: await tokenNow() },
       });
     },
+    plan: (signal) => routes.readPlan({}, signal),
+    picks: async (picks) =>
+      routes.putPlanPicks({ query: { token: await tokenNow() }, body: picks }),
+    apply: async () =>
+      (await routes.applyPlan({ query: { token: await tokenNow() } })).job ??
+      null,
+    dismiss: async () => {
+      await routes.dismissPlan({ query: { token: await tokenNow() } });
+    },
+    job: async (signal) => (await routes.readPlanJob({}, signal)).job ?? null,
   };
 };
 

@@ -48,6 +48,59 @@ const SPOOLS = {
   ],
 };
 
+const PLAN = {
+  review: true,
+  dismissed: false,
+  plan: {
+    linked: 0,
+    groups: [
+      {
+        key: 'prusament/pla/galaxy-black',
+        brand: 'Prusament',
+        name: 'PLA',
+        color: 'Galaxy Black',
+        swatch: '#3d3e3d',
+        spoolbook: 1,
+        materials: 1,
+        actions: [
+          {
+            kind: 'link',
+            materials: 7,
+            spoolbook: 'prusament/pla/s1',
+            rung: 'name',
+          },
+        ],
+      },
+      {
+        key: 'materials/m-petg',
+        brand: 'Generic',
+        name: 'PETG',
+        spoolbook: 0,
+        materials: 1,
+        actions: [{ kind: 'undecided', materials: 8 }],
+      },
+    ],
+  },
+  counts: {
+    link: 1,
+    add_to_materials: 0,
+    add_to_spoolbook: 0,
+    merge: 0,
+    undecided: 1,
+    archive: 0,
+    finish: 0,
+  },
+  colors: [
+    {
+      key: 'prusament/pla/galaxy-black',
+      brand: 'Prusament',
+      name: 'PLA',
+      color: 'Galaxy Black',
+    },
+  ],
+  picks: {},
+};
+
 const started = (answers: readonly Answer[]): Stub => {
   const stub = stubHost(answers);
   void setup(stub.host);
@@ -75,6 +128,7 @@ describe('the spools page', () => {
     const stub = started([
       { status: 200, body: SPOOLS },
       { status: 200, body: LIBRARY },
+      { status: 200, body: { ...PLAN, review: false } },
     ]);
     await opened(stub);
 
@@ -94,11 +148,10 @@ describe('the spools page', () => {
       .element(page.getByText('Not in Materials'))
       .toBeInTheDocument();
 
-    // both asked at once, Materials' spools first
-    expect(stub.calls.map((c) => c.url)).toEqual([
-      `${MOUNT}/spools`,
-      `${MOUNT}/library`,
-    ]);
+    // both asked at once, Materials' spools first; the plan once the library is read
+    await expect
+      .poll(() => stub.calls.map((c) => c.url))
+      .toEqual([`${MOUNT}/spools`, `${MOUNT}/library`, `${MOUNT}/plan`]);
     expect(stub.calls.every((c) => c.authorization === null)).toBe(true);
   });
 
@@ -202,5 +255,67 @@ describe('the spools page', () => {
       )
       .toBeInTheDocument();
     await expect.element(page.getByRole('combobox')).toBeInTheDocument();
+  });
+});
+
+describe('the first sync review', () => {
+  it('opens before the table until the plan is applied, and applies it', async () => {
+    const running = {
+      state: 'running',
+      started: '2026-12-10T00:00:00Z',
+      total: 1,
+      report: { done: 0, waiting: 0, lost: 0 },
+    };
+    const done = {
+      ...running,
+      state: 'done',
+      ended: '2026-12-10T00:00:01Z',
+      report: { done: 1, waiting: 0, lost: 0 },
+    };
+    const stub = started([
+      { status: 200, body: SPOOLS },
+      { status: 200, body: LIBRARY },
+      { status: 200, body: PLAN },
+      { status: 200, body: { token: '1.abc' } },
+      { status: 202, body: { job: running } },
+      { status: 200, body: { job: done } },
+    ]);
+    await opened(stub);
+
+    await expect.element(page.getByText('First sync')).toBeInTheDocument();
+    await expect.element(page.getByText('Needs a color')).toBeInTheDocument();
+    await expect
+      .element(page.getByRole('combobox', { name: 'spoolbook color for PETG' }))
+      .toBeInTheDocument();
+
+    await page.getByRole('button', { name: 'Apply 1 change' }).click();
+
+    await expect.element(page.getByText('Sync applied')).toBeInTheDocument();
+    await expect.element(page.getByText('1 change made')).toBeInTheDocument();
+
+    const apply = stub.calls.find((c) => c.url.includes('/plan/apply'));
+    expect(apply?.method).toBe('POST');
+    expect(apply?.url).toContain('token=1.abc');
+  });
+
+  it('puts the review off with Review later and offers it again', async () => {
+    const stub = started([
+      { status: 200, body: SPOOLS },
+      { status: 200, body: LIBRARY },
+      { status: 200, body: PLAN },
+      { status: 200, body: { token: '1.abc' } },
+      { status: 204, body: null },
+      { status: 200, body: SPOOLS },
+      { status: 200, body: LIBRARY },
+      { status: 200, body: { ...PLAN, dismissed: true } },
+    ]);
+    await opened(stub);
+
+    await page.getByRole('button', { name: 'Review later' }).click();
+
+    await expect.element(page.getByText('#7')).toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Review sync' }))
+      .toBeInTheDocument();
   });
 });

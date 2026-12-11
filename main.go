@@ -126,6 +126,7 @@ func run() error {
 		KV: kv, Links: b.Links, Materials: materials, Relinked: b.Relinked, GTIN: materials.GTIN, Log: log,
 	}
 	b.NewSpool = poke
+	routes.Twins, routes.Background = runner, ctx
 	runner.Finish = func(ctx context.Context, s spoolbook.Spool) error {
 		if err := b.Outbox.Finished(ctx, s, true); err != nil {
 			return err
@@ -197,15 +198,32 @@ func run() error {
 const TwinEvery = 5 * time.Minute
 
 // twin makes the twins the plan holds, every TwinEvery and when nudged. It
-// does nothing until the first plan is applied or put off (twins.Runner.Sync).
+// does nothing until the first plan is applied (twins.Runner.Sync).
 // A stale library (spoolbook down) waits for the next turn: twins are planned
 // from what spoolbook has now, never from an old read.
 func twin(ctx context.Context, runner *twins.Runner, routes *connect.Routes, nudge <-chan struct{}, log *slog.Logger) {
 	tick := time.NewTicker(TwinEvery)
 	defer tick.Stop()
 
+	// an Apply a restart cut short runs again, once, before anything else
+	resume := true
+
 	for {
 		lib, stale, err := routes.Library(ctx)
+		if err == nil && !stale && resume {
+			resume = false
+
+			if job, err := runner.Job(ctx); err == nil && job != nil && job.State == twins.JobRunning {
+				log.Info("applying the plan again after a restart")
+
+				if err := runner.Begin(ctx, true); err == nil {
+					if err := runner.Apply(ctx, *lib); err != nil {
+						log.Warn("could not apply the plan", "error", err)
+					}
+				}
+			}
+		}
+
 		if err == nil && !stale {
 			if rep, err := runner.Sync(ctx, *lib); err != nil {
 				log.Warn("could not make twins", "error", err)

@@ -68,6 +68,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plan that gives every spool a twin
+         * @description Every spool not linked, finished or archived, with what would make its twin, grouped by color: built from the library, Materials' spools, the links and the person's picks. Until the first plan is applied nothing is made in the background.
+         */
+        get: operations["read-plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply the plan
+         * @description Starts making the plan in the background, then makes twins automatically from then on. GET /plan/job follows it.
+         */
+        post: operations["apply-plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the review off (Not now)
+         * @description Hides the review on the Spools page. Nothing is made until the plan is applied.
+         */
+        post: operations["dismiss-plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The last apply's progress
+         * @description The last apply: running or done, how many of its actions are made, and each one that failed with the reason.
+         */
+        get: operations["read-plan-job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/picks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep the review's picks
+         * @description Keeps the person's decisions on the review (a color for a Materials material, a spool's twin, spools to skip) and answers the plan with them.
+         */
+        put: operations["put-plan-picks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools": {
         parameters: {
             query?: never;
@@ -191,6 +291,135 @@ export interface components {
             finished?: string;
             /** @description The OpenPrintTag tag's instance UUID. */
             tag?: string;
+        };
+        /** @description Where a spoolbook twin goes: an existing color (color and variant), a color found or made from an OpenPrintTag material (opt), or one made from fields. */
+        CreateTarget: {
+            /** @description The filament, <brand>/<slug>. */
+            color?: string;
+            /** @description The color's id. */
+            variant?: string;
+            size?: string;
+            /** @description An OpenPrintTag material UUID. */
+            opt?: string;
+            /** @description Its package's UUID. */
+            package?: string;
+            fields?: {
+                brand?: string;
+                name?: string;
+                material?: string;
+                color?: string;
+                hex?: string;
+            };
+        };
+        PlanAction: {
+            /** @enum {string} */
+            kind: "link" | "add_to_materials" | "add_to_spoolbook" | "merge" | "undecided" | "archive" | "finish";
+            /** @description The Materials spool: linked, merged from, or the source of a spoolbook twin. */
+            materials?: number;
+            /** @description The printer spool a merge folds into. */
+            into?: number;
+            /** @description The spoolbook spool, <brand>/<filament>/<spool>. */
+            spoolbook?: string;
+            /** @description The matching rule that decided: tag, opt_material, opt_package, gtin, name, picked. */
+            rung?: string;
+            target?: components["schemas"]["CreateTarget"];
+            /** @description The Materials catalogue material a new twin goes on; empty for a custom one. */
+            material?: string;
+            package?: string;
+            remaining?: number;
+            custom?: {
+                key?: string;
+                name?: string;
+                brand?: string;
+                type?: string;
+                color_rgba?: string;
+            };
+            /** @description The colors an undecided spool came close to. */
+            near?: string[];
+        };
+        PlanGroup: {
+            /** @description <brand>/<filament>/<color>, or materials/<material uuid> for a Materials material no rule placed. */
+            key: string;
+            brand: string;
+            name: string;
+            color?: string;
+            /** @description #rrggbb. */
+            swatch?: string;
+            /** @description Unlinked spoolbook spools. */
+            spoolbook: number;
+            /** @description Unlinked Materials spools. */
+            materials: number;
+            actions: components["schemas"]["PlanAction"][];
+        };
+        Plan: {
+            /** @description What needs a decision first. */
+            groups: components["schemas"]["PlanGroup"][];
+            /** @description Links already in place, kept. */
+            linked: number;
+            /** @description spoolbook spools whose Materials twin was deleted. */
+            lost?: string[];
+            /** @description Materials spools whose spoolbook twin is no longer in the library. */
+            gone?: number[];
+            /** @description spoolbook spools with no weight to start a Materials twin from. */
+            unweighed?: string[];
+        };
+        Picks: {
+            /** @description materials/<material uuid> to a color key. */
+            colors?: {
+                [key: string]: string;
+            };
+            /** @description A Materials spool id to a spoolbook path, or to an empty string to add it to spoolbook. */
+            twins?: {
+                [key: string]: string;
+            };
+            /** @description m/<Materials id> or s/<spoolbook path>. */
+            skip?: string[];
+        };
+        Failure: {
+            action: components["schemas"]["PlanAction"];
+            reason: string;
+        };
+        Report: {
+            done: number;
+            failed?: components["schemas"]["Failure"][];
+            waiting: number;
+            lost: number;
+        };
+        Job: {
+            /** @enum {string} */
+            state: "running" | "done";
+            /** Format: date-time */
+            started: string;
+            /** Format: date-time */
+            ended?: string;
+            total: number;
+            report: components["schemas"]["Report"];
+            /** @description Set when the plan couldn't be made: nothing was applied. */
+            error?: string;
+        };
+        PlanColor: {
+            key: string;
+            brand: string;
+            name: string;
+            color: string;
+            swatch?: string;
+        };
+        PlanAnswer: {
+            /** @description Set until the first plan is applied. */
+            review: boolean;
+            /** @description Set when the review was put off (Not now). */
+            dismissed: boolean;
+            plan: components["schemas"]["Plan"];
+            /** @description Actions by kind. */
+            counts: {
+                [key: string]: number;
+            };
+            colors: components["schemas"]["PlanColor"][];
+            picks: components["schemas"]["Picks"];
+            job?: components["schemas"]["Job"];
+        };
+        JobAnswer: {
+            job: components["schemas"]["Job"] | null;
         };
     };
     responses: never;
@@ -338,6 +567,261 @@ export interface operations {
             };
             /** @description Refused, with a code and a title. */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "read-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanAnswer"];
+                };
+            };
+            /** @description spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "apply-plan": {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAnswer"];
+                };
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/running or /not-set-up: an apply is running, or no library is connected. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "dismiss-plan": {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Put off. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "read-plan-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The last apply, null for none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAnswer"];
+                };
+            };
+            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "put-plan-picks": {
+        parameters: {
+            query: {
+                /** @description The caller's token, from GET /token. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Picks"];
+            };
+        };
+        responses: {
+            /** @description The plan with the picks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanAnswer"];
+                };
+            };
+            /** @description spoolbook-connect/body: the picks aren't JSON. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/token: the token from GET /token is missing or wrong. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description spoolbook-connect/starting: the module is starting. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

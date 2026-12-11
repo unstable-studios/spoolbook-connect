@@ -17,7 +17,8 @@ job, pairing, and the review state of the Spools page (a stack in this repo).
 - Prusa Connect Local `v0.1.0-beta.3`; Materials' writes are not its public contract, so every
   write goes through one adapter (`internal/connect/materials.go`) and is covered by the e2e run.
 - Never log or return the token (or a pairing `device_code`) in an error or an answer.
-- No bulk write before the person has applied or dismissed the first plan; after that, twins are
+- No bulk write before the person has applied the first plan (Review later only hides the review,
+  as the design's section 6 has it); after that, twins are
   automatic and anything unmatched is counted on the Spools page, never guessed or dropped.
 - No loop: a linked spool is never a candidate for a new twin; a create is stored as pending,
   keyed by its source spool, before it is sent.
@@ -88,7 +89,7 @@ DELETE /api/libraries/:id/tokens/self  → 204
    rung 3 gives needs-a-decision.
 2. **#46 Materials twins of spoolbook spools.** Materials writer (`AddSpool`, `PatchSpool`,
    `CustomMaterial`, `Merge`, `FindByMarker`), the twin planner for spoolbook spools, the poller
-   (5 minutes and on page open), gated on the first plan being applied or dismissed.
+   (5 minutes and on page open), gated on the first plan being applied.
 3. **#45 spoolbook twins of Materials spools.** `pkg/spoolbook` `Create` (batched), the planner
    for Materials spools (from the spool event and the poll), tag merge with the refused-merge
    fallback.

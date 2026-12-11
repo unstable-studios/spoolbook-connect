@@ -35,9 +35,11 @@
     refusalCode,
     refusalTitle,
     type LibraryRow,
+    type PlanAnswer,
     type SpoolRow,
   } from '../api';
   import { heldHost } from '../host';
+  import Review from '../review/review.svelte';
   import {
     candidates,
     colorNameOf,
@@ -101,6 +103,26 @@
     }
   };
 
+  /** The plan, read once the library is: the review opens on it until applied. */
+  let plan = $state<PlanAnswer | undefined>(undefined);
+  let reviewing = $state(false);
+
+  const readPlan = async () => {
+    try {
+      plan = await routes.plan(host.signal);
+      reviewing =
+        plan.job?.state === 'running' || (plan.review && !plan.dismissed);
+    } catch {
+      // the review waits for the next visit; linking by hand still works
+      plan = undefined;
+    }
+  };
+
+  const closeReview = async () => {
+    reviewing = false;
+    await Promise.all([readSpools(), readLibrary(), readPlan()]);
+  };
+
   const retry = async (what: 'spools' | 'library') => {
     retrying = what;
     await (what === 'spools' ? readSpools() : readLibrary());
@@ -109,7 +131,9 @@
 
   $effect(() => {
     void readSpools();
-    void readLibrary();
+    void readLibrary().then(() => {
+      if (libraryProblem === undefined) void readPlan();
+    });
   });
 
   const pathOf = (row: SpoolRow): string | undefined =>
@@ -231,7 +255,16 @@
 </script>
 
 <section class="@container flex flex-col gap-4">
-  <PageHeader title={t('spoolbook.spools.title')} />
+  <PageHeader
+    title={t('spoolbook.spools.title')}
+    action={plan?.review && !reviewing
+      ? {
+          label: t('spoolbook.spools.review'),
+          variant: 'secondary',
+          onclick: () => (reviewing = true),
+        }
+      : undefined}
+  />
 
   {#if libraryProblem === 'not-set-up'}
     <Alert variant="warning" data-part="not-set-up">
@@ -273,219 +306,236 @@
     </Alert>
   {/if}
 
-  <Card>
-    <CardContent class="flex flex-col gap-4">
-      {#if spools !== undefined && spools.length > 0}
-        <ListingSearch
-          value={query}
-          onValue={(next: string) => {
-            query = next;
-            shown = PAGE;
-          }}
-          label={t('spoolbook.spools.search')}
-          placeholder={t('spoolbook.spools.searchPlaceholder')}
-        />
-      {/if}
-
-      <div data-part="listing">
-        {#if spools === undefined}
-          {#if !spoolsFailed}
-            <ListingSkeleton label={t('spoolbook.spools.loading')} rows={9} />
-          {/if}
-        {:else if spools.length === 0}
-          <EmptyState
-            headingLevel="h2"
-            heading={t('spoolbook.spools.empty.heading')}
-            description={t('spoolbook.spools.empty.body')}
+  {#if reviewing && plan}
+    <Review
+      answer={plan}
+      {routes}
+      spools={spools ?? []}
+      {library}
+      onClose={() => void closeReview()}
+    />
+  {:else}
+    <Card>
+      <CardContent class="flex flex-col gap-4">
+        {#if spools !== undefined && spools.length > 0}
+          <ListingSearch
+            value={query}
+            onValue={(next: string) => {
+              query = next;
+              shown = PAGE;
+            }}
+            label={t('spoolbook.spools.search')}
+            placeholder={t('spoolbook.spools.searchPlaceholder')}
           />
-        {:else if visible.length === 0}
-          <ListingNoMatch
-            headingLevel="h2"
-            heading={t('spoolbook.spools.noMatch')}
-            onClear={() => (query = '')}
-          />
-        {:else}
-          <div class="flex flex-col gap-section-gap">
-            {#each visible.slice(0, shown) as group (group.key)}
-              {@const colorName = colorNames.get(group.key)}
-              {@const headingId = `spoolbook-group-${group.key.replace(/[^a-z0-9]/gi, '-')}`}
-              <section
-                class="flex flex-col gap-3"
-                data-part="group"
-                aria-labelledby={headingId}
-              >
-                <h2
-                  id={headingId}
-                  class="flex flex-wrap items-center gap-2 text-sm font-semibold"
-                >
-                  <MaterialSwatch
-                    class="size-4"
-                    material={{
-                      name: group.material,
-                      colorRgba: group.colorRgba || undefined,
-                      colorName,
-                    }}
-                  />
-                  <span>
-                    {[group.brand, group.material, colorName]
-                      .filter(Boolean)
-                      .join(' ') || t('spoolbook.spools.unknownMaterial')}
-                  </span>
-                  {#if group.unlinked > 0}
-                    <Badge variant="secondary">
-                      {t('spoolbook.spools.toLink', { count: group.unlinked })}
-                    </Badge>
-                  {/if}
-                </h2>
-
-                <Table class="@max-md:block">
-                  <TableHeader class="@max-md:hidden">
-                    <TableRow>
-                      <TableHead
-                        >{t('spoolbook.spools.column.materials')}</TableHead
-                      >
-                      <TableHead class="text-end"
-                        >{t('spoolbook.spools.column.left')}</TableHead
-                      >
-                      <TableHead
-                        >{t('spoolbook.spools.column.spoolbook')}</TableHead
-                      >
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody class="@max-md:block @max-md:space-y-3">
-                    {#each group.rows as row (row.id)}
-                      {@const twin = linkedTo(row)}
-                      <TableRow
-                        data-part="spool"
-                        data-id={row.id}
-                        class="@max-md:rounded-card @max-md:block @max-md:border @max-md:border-border @max-md:p-3"
-                      >
-                        <TableCell class={[CELL, 'font-medium']}>
-                          <span class={NAME}
-                            >{t('spoolbook.spools.column.materials')}</span
-                          >
-                          <span
-                            class="inline-flex flex-wrap items-center gap-2"
-                          >
-                            <span>#{row.id}</span>
-                            {#if row.archived_at}
-                              <Badge variant="outline"
-                                >{t('spoolbook.spools.archived')}</Badge
-                              >
-                            {/if}
-                            {#if row.uuid === undefined && row.link}
-                              <Badge variant="outline"
-                                >{t('spoolbook.spools.gone')}</Badge
-                              >
-                            {/if}
-                          </span>
-                        </TableCell>
-                        <TableCell class={[CELL, 'tabular-nums @md:text-end']}>
-                          <span class={NAME}
-                            >{t('spoolbook.spools.column.left')}</span
-                          >
-                          {#if row.remaining_weight_g === undefined}
-                            <span class="text-muted-foreground"
-                              >{t('spoolbook.spools.unknownLeft')}</span
-                            >
-                          {:else}
-                            {grams(row.remaining_weight_g)}
-                          {/if}
-                        </TableCell>
-                        <TableCell class={CELL}>
-                          <span class={NAME}
-                            >{t('spoolbook.spools.column.spoolbook')}</span
-                          >
-                          {#if row.link}
-                            <div class="flex flex-wrap items-center gap-2">
-                              <span data-part="linked">
-                                {twin
-                                  ? describe(twin, grams)
-                                  : (row.link_moved_to ?? pathOf(row))}
-                              </span>
-                              {#if row.link_moved_to}
-                                <span
-                                  class="text-caption text-muted-foreground"
-                                >
-                                  {t('spoolbook.spools.moved', {
-                                    path: row.link_moved_to,
-                                  })}
-                                </span>
-                              {/if}
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                data-part="unlink"
-                                aria-label={t('spoolbook.spools.unlinkLabel', {
-                                  id: row.id,
-                                })}
-                                pending={isBusy(row.id)}
-                                onclick={() => void unlink(row)}
-                              >
-                                {t('spoolbook.spools.unlink')}
-                              </Button>
-                            </div>
-                          {:else if isBusy(row.id)}
-                            <span
-                              class="inline-flex items-center gap-2"
-                              data-part="linking"
-                            >
-                              <Spinner size="sm" />
-                              <span
-                                >{pickedFor(row.id) ??
-                                  t('spoolbook.spools.linking')}</span
-                              >
-                            </span>
-                          {:else if row.archived_at}
-                            <span class="text-muted-foreground"
-                              >{t('spoolbook.spools.archivedNotLinked')}</span
-                            >
-                          {:else if !libraryRead}
-                            <Spinner size="sm" />
-                          {:else if !linking}
-                            <span class="text-muted-foreground"
-                              >{t('spoolbook.spools.linkingOff')}</span
-                            >
-                          {:else}
-                            {@const offered = offers[group.pickKey] ?? []}
-                            {#if offered.length === 0}
-                              <span class="text-muted-foreground">
-                                {t('spoolbook.spools.noCandidates')}
-                              </span>
-                            {:else}
-                              <Combobox
-                                class="w-full @md:max-w-md"
-                                label={t('spoolbook.spools.pickLabel', {
-                                  id: row.id,
-                                })}
-                                placeholder={t('spoolbook.spools.pick')}
-                                value={undefined}
-                                items={offered}
-                                onPick={(path: string | undefined) =>
-                                  void link(row, path)}
-                              />
-                            {/if}
-                          {/if}
-                        </TableCell>
-                      </TableRow>
-                    {/each}
-                  </TableBody>
-                </Table>
-              </section>
-            {/each}
-          </div>
-
-          {#if visible.length > shown}
-            <Button
-              variant="secondary"
-              class="mt-4"
-              onclick={() => (shown += PAGE)}
-            >
-              {t('spoolbook.spools.more')}
-            </Button>
-          {/if}
         {/if}
-      </div>
-    </CardContent>
-  </Card>
+
+        <div data-part="listing">
+          {#if spools === undefined}
+            {#if !spoolsFailed}
+              <ListingSkeleton label={t('spoolbook.spools.loading')} rows={9} />
+            {/if}
+          {:else if spools.length === 0}
+            <EmptyState
+              headingLevel="h2"
+              heading={t('spoolbook.spools.empty.heading')}
+              description={t('spoolbook.spools.empty.body')}
+            />
+          {:else if visible.length === 0}
+            <ListingNoMatch
+              headingLevel="h2"
+              heading={t('spoolbook.spools.noMatch')}
+              onClear={() => (query = '')}
+            />
+          {:else}
+            <div class="flex flex-col gap-section-gap">
+              {#each visible.slice(0, shown) as group (group.key)}
+                {@const colorName = colorNames.get(group.key)}
+                {@const headingId = `spoolbook-group-${group.key.replace(/[^a-z0-9]/gi, '-')}`}
+                <section
+                  class="flex flex-col gap-3"
+                  data-part="group"
+                  aria-labelledby={headingId}
+                >
+                  <h2
+                    id={headingId}
+                    class="flex flex-wrap items-center gap-2 text-sm font-semibold"
+                  >
+                    <MaterialSwatch
+                      class="size-4"
+                      material={{
+                        name: group.material,
+                        colorRgba: group.colorRgba || undefined,
+                        colorName,
+                      }}
+                    />
+                    <span>
+                      {[group.brand, group.material, colorName]
+                        .filter(Boolean)
+                        .join(' ') || t('spoolbook.spools.unknownMaterial')}
+                    </span>
+                    {#if group.unlinked > 0}
+                      <Badge variant="secondary">
+                        {t('spoolbook.spools.toLink', {
+                          count: group.unlinked,
+                        })}
+                      </Badge>
+                    {/if}
+                  </h2>
+
+                  <Table class="@max-md:block">
+                    <TableHeader class="@max-md:hidden">
+                      <TableRow>
+                        <TableHead
+                          >{t('spoolbook.spools.column.materials')}</TableHead
+                        >
+                        <TableHead class="text-end"
+                          >{t('spoolbook.spools.column.left')}</TableHead
+                        >
+                        <TableHead
+                          >{t('spoolbook.spools.column.spoolbook')}</TableHead
+                        >
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody class="@max-md:block @max-md:space-y-3">
+                      {#each group.rows as row (row.id)}
+                        {@const twin = linkedTo(row)}
+                        <TableRow
+                          data-part="spool"
+                          data-id={row.id}
+                          class="@max-md:rounded-card @max-md:block @max-md:border @max-md:border-border @max-md:p-3"
+                        >
+                          <TableCell class={[CELL, 'font-medium']}>
+                            <span class={NAME}
+                              >{t('spoolbook.spools.column.materials')}</span
+                            >
+                            <span
+                              class="inline-flex flex-wrap items-center gap-2"
+                            >
+                              <span>#{row.id}</span>
+                              {#if row.archived_at}
+                                <Badge variant="outline"
+                                  >{t('spoolbook.spools.archived')}</Badge
+                                >
+                              {/if}
+                              {#if row.uuid === undefined && row.link}
+                                <Badge variant="outline"
+                                  >{t('spoolbook.spools.gone')}</Badge
+                                >
+                              {/if}
+                            </span>
+                          </TableCell>
+                          <TableCell
+                            class={[CELL, 'tabular-nums @md:text-end']}
+                          >
+                            <span class={NAME}
+                              >{t('spoolbook.spools.column.left')}</span
+                            >
+                            {#if row.remaining_weight_g === undefined}
+                              <span class="text-muted-foreground"
+                                >{t('spoolbook.spools.unknownLeft')}</span
+                              >
+                            {:else}
+                              {grams(row.remaining_weight_g)}
+                            {/if}
+                          </TableCell>
+                          <TableCell class={CELL}>
+                            <span class={NAME}
+                              >{t('spoolbook.spools.column.spoolbook')}</span
+                            >
+                            {#if row.link}
+                              <div class="flex flex-wrap items-center gap-2">
+                                <span data-part="linked">
+                                  {twin
+                                    ? describe(twin, grams)
+                                    : (row.link_moved_to ?? pathOf(row))}
+                                </span>
+                                {#if row.link_moved_to}
+                                  <span
+                                    class="text-caption text-muted-foreground"
+                                  >
+                                    {t('spoolbook.spools.moved', {
+                                      path: row.link_moved_to,
+                                    })}
+                                  </span>
+                                {/if}
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  data-part="unlink"
+                                  aria-label={t(
+                                    'spoolbook.spools.unlinkLabel',
+                                    {
+                                      id: row.id,
+                                    },
+                                  )}
+                                  pending={isBusy(row.id)}
+                                  onclick={() => void unlink(row)}
+                                >
+                                  {t('spoolbook.spools.unlink')}
+                                </Button>
+                              </div>
+                            {:else if isBusy(row.id)}
+                              <span
+                                class="inline-flex items-center gap-2"
+                                data-part="linking"
+                              >
+                                <Spinner size="sm" />
+                                <span
+                                  >{pickedFor(row.id) ??
+                                    t('spoolbook.spools.linking')}</span
+                                >
+                              </span>
+                            {:else if row.archived_at}
+                              <span class="text-muted-foreground"
+                                >{t('spoolbook.spools.archivedNotLinked')}</span
+                              >
+                            {:else if !libraryRead}
+                              <Spinner size="sm" />
+                            {:else if !linking}
+                              <span class="text-muted-foreground"
+                                >{t('spoolbook.spools.linkingOff')}</span
+                              >
+                            {:else}
+                              {@const offered = offers[group.pickKey] ?? []}
+                              {#if offered.length === 0}
+                                <span class="text-muted-foreground">
+                                  {t('spoolbook.spools.noCandidates')}
+                                </span>
+                              {:else}
+                                <Combobox
+                                  class="w-full @md:max-w-md"
+                                  label={t('spoolbook.spools.pickLabel', {
+                                    id: row.id,
+                                  })}
+                                  placeholder={t('spoolbook.spools.pick')}
+                                  value={undefined}
+                                  items={offered}
+                                  onPick={(path: string | undefined) =>
+                                    void link(row, path)}
+                                />
+                              {/if}
+                            {/if}
+                          </TableCell>
+                        </TableRow>
+                      {/each}
+                    </TableBody>
+                  </Table>
+                </section>
+              {/each}
+            </div>
+
+            {#if visible.length > shown}
+              <Button
+                variant="secondary"
+                class="mt-4"
+                onclick={() => (shown += PAGE)}
+              >
+                {t('spoolbook.spools.more')}
+              </Button>
+            {/if}
+          {/if}
+        </div>
+      </CardContent>
+    </Card>
+  {/if}
 </section>
