@@ -3,7 +3,9 @@ package twins
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -198,4 +200,89 @@ func TestRunCountsWaitingAndKeepsGoingPastAFailure(t *testing.T) {
 		!strings.Contains(rep.Failed[0].Reason, "not a spoolbook spool") {
 		t.Fatalf("report %+v", rep)
 	}
+}
+
+func TestSyncsAtOnceMakeEachTwinOnce(t *testing.T) {
+	m := &lockedMaterials{fakeMaterials: &fakeMaterials{}}
+	r, _ := runner(m.fakeMaterials)
+	r.Materials = m
+	ctx := context.Background()
+	_ = r.SetState(ctx, State{Started: r.now()})
+
+	in := shelf()
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, err := r.Sync(ctx, in.Library); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	// each spoolbook spool without a twin gets one Materials spool
+	first := m.adds()
+	if _, err := r.Sync(ctx, in.Library); err != nil {
+		t.Fatal(err)
+	}
+
+	if m.adds() != first {
+		t.Fatalf("a later sync added %d more", m.adds()-first)
+	}
+
+	paths := map[string]int{}
+	for _, s := range m.stock() {
+		if p, ok := markedPath(s.Notes); ok {
+			paths[p]++
+		}
+	}
+
+	for p, n := range paths {
+		if n != 1 {
+			t.Fatalf("%s has %d Materials twins", p, n)
+		}
+	}
+}
+
+// lockedMaterials makes the fake safe to call from several goroutines.
+type lockedMaterials struct {
+	mu sync.Mutex
+	*fakeMaterials
+}
+
+func (l *lockedMaterials) Stock(ctx context.Context) ([]MSpool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return slices.Clone(l.fakeMaterials.stock), nil
+}
+
+func (l *lockedMaterials) Add(ctx context.Context, d Draft) (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.fakeMaterials.Add(ctx, d)
+}
+
+func (l *lockedMaterials) Custom(ctx context.Context, c Custom) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.fakeMaterials.Custom(ctx, c)
+}
+
+func (l *lockedMaterials) adds() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.fakeMaterials.adds
+}
+
+func (l *lockedMaterials) stock() []MSpool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return slices.Clone(l.fakeMaterials.stock)
 }

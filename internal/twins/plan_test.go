@@ -190,3 +190,72 @@ func TestBuildTagSpoolLinkedToAnotherPrinterSpoolWaits(t *testing.T) {
 
 	find(t, p, func(a Action) bool { return a.Materials == 13 && a.Kind == Undecided })
 }
+
+func twoUnlinkedBlacks() Input {
+	return Input{Library: spoolbook.Library{Filaments: []spoolbook.LibraryFilament{{
+		ID: "prusament/pla", Brand: "Prusament", Name: "PLA", Material: "PLA",
+		Colors: []spoolbook.LibraryColor{{ID: "galaxy-black", Name: "Galaxy Black", Swatch: []string{"#1b1b1f"}, OPT: galaxyOPT}},
+		Spools: []spoolbook.LibrarySpool{
+			{ID: "1", Color: "galaxy-black", Remaining: grams(500)},
+			{ID: "2", Color: "galaxy-black", Remaining: grams(500)},
+		},
+	}}}, Links: map[int64]string{}}
+}
+
+func TestAMarkedSpoolGoesBackToItsMarkedPath(t *testing.T) {
+	in := twoUnlinkedBlacks()
+	// a lost answer for pla/2, found again: same color and amount as pla/1
+	in.Materials = []MSpool{{Spool: match.Spool{
+		ID: 7, Source: "manual", MaterialSource: "catalogue", MaterialUUID: galaxyOPT,
+		Brand: "Prusament", Type: "PLA", ColorRGBA: "#1b1b1fff", Remaining: 500,
+	}, Notes: "spoolbook: prusament/pla/2\nmore"}}
+
+	acts := actions(Build(in))
+
+	var linked, added string
+	for _, a := range acts {
+		switch a.Kind {
+		case Link:
+			linked = a.Spoolbook
+		case AddToMaterials:
+			added = a.Spoolbook
+		}
+	}
+
+	if linked != "prusament/pla/2" || added != "prusament/pla/1" || len(acts) != 2 {
+		t.Fatalf("actions %+v", acts)
+	}
+}
+
+func TestAPickToATakenSpoolIsIgnored(t *testing.T) {
+	in := twoUnlinkedBlacks()
+	in.Materials = []MSpool{
+		{Spool: match.Spool{ID: 1, Brand: "Prusament", Type: "PLA", ColorRGBA: "#1b1b1fff"}},
+		{Spool: match.Spool{ID: 2, Brand: "Prusament", Type: "PLA", ColorRGBA: "#1b1b1fff"}},
+	}
+	in.Links = map[int64]string{1: "prusament/pla/1"}
+	in.Picks.Twins = map[int64]string{2: "prusament/pla/1"}
+
+	for _, a := range actions(Build(in)) {
+		if a.Spoolbook == "prusament/pla/1" {
+			t.Fatalf("a linked spool was picked again: %+v", a)
+		}
+	}
+
+	in.Picks.Twins = map[int64]string{2: "prusament/pla/nope"}
+	for _, a := range actions(Build(in)) {
+		if a.Spoolbook == "prusament/pla/nope" {
+			t.Fatalf("a missing spool was picked: %+v", a)
+		}
+	}
+}
+
+func TestAnUnweighedSpoolWaits(t *testing.T) {
+	in := twoUnlinkedBlacks()
+	in.Library.Filaments[0].Spools = []spoolbook.LibrarySpool{{ID: "1", Color: "galaxy-black"}}
+
+	p := Build(in)
+	if len(actions(p)) != 0 || !slices.Equal(p.Unweighed, []string{"prusament/pla/1"}) {
+		t.Fatalf("plan %+v", p)
+	}
+}

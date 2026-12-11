@@ -107,6 +107,9 @@ type Plan struct {
 	// Lost lists the spoolbook spools whose Materials twin was deleted: they
 	// get no new twin until a person links or adds one.
 	Lost []string `json:"lost,omitempty"`
+	// Unweighed lists the spoolbook spools with no amount left or weight to
+	// start a Materials twin from: they wait until weighed in spoolbook.
+	Unweighed []string `json:"unweighed,omitempty"`
 }
 
 // Count is how many actions of a kind the plan holds.
@@ -204,13 +207,34 @@ func Build(in Input) Plan {
 		return b
 	}
 
+	open := openPaths(in.Library)
+	free := func(path string) bool {
+		_, linked := linkedS[path]
+		return open[path] && !linked && !taken[path]
+	}
+
+	// A spool this module added (a lost answer, found again) goes back to
+	// the spoolbook spool its notes name, before anything is matched.
+	for _, m := range in.Materials {
+		if m.Archived || linkedM[m.ID] {
+			continue
+		}
+
+		if path, ok := markedPath(m.Notes); ok && free(path) {
+			taken[path], linkedM[m.ID] = true, true
+			g := groupFor(&plan, colors, keyOf[path])
+			g.Actions = append(g.Actions, Action{Kind: Link, Materials: m.ID, Spoolbook: path, Rung: "marker"})
+		}
+	}
+
 	// Materials spools: the tag first, then a color.
 	for _, m := range in.Materials {
 		if m.Archived || linkedM[m.ID] || in.Picks.skipped("m/"+strconv.FormatInt(m.ID, 10)) {
 			continue
 		}
 
-		if path, ok := in.Picks.Twins[m.ID]; ok && path != "" {
+		// a pick holds only while its spool is still free
+		if path, ok := in.Picks.Twins[m.ID]; ok && path != "" && free(path) {
 			taken[path] = true
 			g := groupFor(&plan, colors, keyOf[path])
 			g.Actions = append(g.Actions, Action{Kind: Link, Materials: m.ID, Spoolbook: path, Rung: "picked"})
@@ -333,8 +357,14 @@ func Build(in Input) Plan {
 		}
 
 		for _, s := range b.spoolbook {
-			if !pairedS[s.Path] {
-				g.Actions = append(g.Actions, toMaterials(b.color, s, in.Library))
+			if pairedS[s.Path] {
+				continue
+			}
+
+			if a, weighed := toMaterials(b.color, s, in.Library); weighed {
+				g.Actions = append(g.Actions, a)
+			} else {
+				plan.Unweighed = append(plan.Unweighed, s.Path)
 			}
 		}
 	}
@@ -344,6 +374,7 @@ func Build(in Input) Plan {
 	}
 
 	slices.Sort(plan.Lost)
+	slices.Sort(plan.Unweighed)
 	plan.Groups = slices.DeleteFunc(plan.Groups, func(g Group) bool { return len(g.Actions) == 0 })
 
 	for i := range plan.Groups {
@@ -457,8 +488,9 @@ func newTarget(m MSpool) *spoolbook.CreateTarget {
 	}}
 }
 
-// toMaterials plans the Materials twin of a spoolbook spool.
-func toMaterials(c *match.Color, s match.Candidate, lib spoolbook.Library) Action {
+// toMaterials plans the Materials twin of a spoolbook spool; weighed is
+// false when nothing says how much it holds.
+func toMaterials(c *match.Color, s match.Candidate, lib spoolbook.Library) (_ Action, weighed bool) {
 	a := Action{Kind: AddToMaterials, Spoolbook: s.Path}
 
 	switch {
@@ -470,7 +502,11 @@ func toMaterials(c *match.Color, s match.Candidate, lib spoolbook.Library) Actio
 
 	size := sizeOf(lib, s.Path)
 
-	if a.Remaining == 0 && s.Remaining == nil && size != nil && size.NetWeight != nil {
+	if s.Remaining == nil && s.NetWeight == nil {
+		if size == nil || size.NetWeight == nil {
+			return Action{}, false
+		}
+
 		a.Remaining = *size.NetWeight
 	}
 
@@ -480,7 +516,7 @@ func toMaterials(c *match.Color, s match.Candidate, lib spoolbook.Library) Actio
 			a.Package = size.OPT
 		}
 
-		return a
+		return a, true
 	}
 
 	a.Custom = &Custom{
@@ -488,7 +524,7 @@ func toMaterials(c *match.Color, s match.Candidate, lib spoolbook.Library) Actio
 		Color: rgba(c.Hex),
 	}
 
-	return a
+	return a, true
 }
 
 func sizeOf(lib spoolbook.Library, path string) *spoolbook.LibrarySize {
@@ -531,4 +567,32 @@ func rgba(s string) string {
 	}
 
 	return ""
+}
+
+// openPaths are the library's spools not used up.
+func openPaths(lib spoolbook.Library) map[string]bool {
+	out := map[string]bool{}
+
+	for _, f := range lib.Filaments {
+		for _, sp := range f.Spools {
+			if sp.Finished == "" {
+				out[f.ID+"/"+sp.ID] = true
+			}
+		}
+	}
+
+	return out
+}
+
+// markedPath is the spoolbook spool a Materials spool's notes name as its
+// twin, when this module added it.
+func markedPath(notes string) (string, bool) {
+	first, _, _ := strings.Cut(notes, "\n")
+
+	path, ok := strings.CutPrefix(strings.TrimSpace(first), Marker)
+	if !ok || path == "" {
+		return "", false
+	}
+
+	return path, true
 }

@@ -257,13 +257,10 @@ func (r *Runner) finish(ctx context.Context, key string, id int64, path string) 
 	return nil
 }
 
-// marked finds the spool whose notes start with path's marker.
+// marked finds the spool not archived whose notes name path as its twin.
 func marked(stock []MSpool, path string) (int64, bool) {
-	want := MarkerOf(path)
-
 	for _, s := range stock {
-		first, _, _ := strings.Cut(s.Notes, "\n")
-		if strings.TrimSpace(first) == want {
+		if got, ok := markedPath(s.Notes); ok && got == path && !s.Archived {
 			return s.ID, true
 		}
 	}
@@ -408,12 +405,17 @@ func (r *Runner) Sync(ctx context.Context, lib spoolbook.Library) (Report, error
 		return Report{}, err
 	}
 
+	// plan and run under one lock: a plan read before another run made its
+	// twins would make them again
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	in, err := r.Input(ctx, lib)
 	if err != nil {
 		return Report{}, err
 	}
 
-	return r.Run(ctx, Build(in), in.Materials, nil), nil
+	return r.run(ctx, Build(in), in.Materials, nil), nil
 }
 
 // Run makes a plan's actions, each on its own: one failing doesn't stop the
@@ -422,6 +424,10 @@ func (r *Runner) Run(ctx context.Context, plan Plan, stock []MSpool, progress fu
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	return r.run(ctx, plan, stock, progress)
+}
+
+func (r *Runner) run(ctx context.Context, plan Plan, stock []MSpool, progress func(Report)) Report {
 	rep := Report{Lost: len(plan.Lost)}
 
 	for _, g := range plan.Groups {
