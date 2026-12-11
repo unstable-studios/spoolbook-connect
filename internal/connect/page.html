@@ -18,7 +18,8 @@
 </head>
 <body>
 <h1>spoolbook links</h1>
-<p class="muted">Sends to {{.Host}}. {{if .Pending}}{{.Pending}} update(s) waiting.{{end}}</p>
+{{if .Setup}}<p class="error" role="alert">{{.Setup}}</p>{{end}}
+<p class="muted">{{if .Host}}Sends to {{.Host}}.{{end}} {{if .Pending}}{{.Pending}} update(s) waiting.{{end}}</p>
 {{if .Paused}}<p class="error" role="alert">spoolbook refused this module's setup ({{.Paused.Status}}): {{.Paused.Error}}. Updates wait. Fix the token, library or address in Settings.</p>{{end}}
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}

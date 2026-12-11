@@ -277,3 +277,92 @@ func TestParseRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+// Check writes nothing, and reads spoolbook's answer to a body of null: its
+// 400 bad_request means the token got past the check; 401, 403 or a redirect
+// is refused; 5xx, 429 or the network is try again; anything else isn't
+// spoolbook.
+func TestCheck(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		status int
+		body   string
+		class  Class
+		ok     bool
+	}{
+		{http.StatusBadRequest, `{"error":"bad_request","message":"the body must be JSON"}`, 0, true},
+		{http.StatusBadRequest, `<html>bad request</html>`, Permanent, false},
+		{http.StatusNotFound, `{"error":"not_found"}`, Permanent, false},
+		{http.StatusOK, `ok`, Permanent, false},
+		{http.StatusMethodNotAllowed, ``, Permanent, false},
+		{http.StatusUnauthorized, `{"error":"unauthorized"}`, Pause, false},
+		{http.StatusForbidden, `{"error":"forbidden"}`, Pause, false},
+		{http.StatusMovedPermanently, ``, Pause, false},
+		{http.StatusServiceUnavailable, ``, Retry, false},
+		{http.StatusTooManyRequests, `{"error":"rate_limited"}`, Retry, false},
+	} {
+		var body, path, auth string
+
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			body, path, auth = string(raw), r.URL.Path, r.Header.Get("Authorization")
+
+			switch tc.status {
+			case http.StatusMovedPermanently:
+				w.Header().Set("Location", "https://new.example/")
+			case http.StatusTooManyRequests:
+				w.Header().Set("Retry-After", "120")
+			}
+
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		})
+
+		err := c.Check(context.Background())
+		if body != "null" || path != "/api/libraries/"+testLibrary+"/spools/_check/_check/_check" || auth != "Bearer "+testToken {
+			t.Errorf("%d: sent %q to %s with %q", tc.status, body, path, auth)
+		}
+
+		if tc.ok {
+			if err != nil {
+				t.Errorf("%d: %v", tc.status, err)
+			}
+
+			continue
+		}
+
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Class != tc.class || failure.Status != tc.status {
+			t.Errorf("%d %s: err = %#v", tc.status, tc.body, err)
+
+			continue
+		}
+
+		if tc.status == http.StatusMovedPermanently && failure.Location != "https://new.example/" {
+			t.Errorf("location = %q", failure.Location)
+		}
+
+		if tc.status == http.StatusTooManyRequests && failure.RetryAfter != 2*time.Minute {
+			t.Errorf("retry after = %v", failure.RetryAfter)
+		}
+
+		if strings.Contains(err.Error(), testToken) {
+			t.Error("the error carries the token")
+		}
+	}
+}
+
+func TestCheckNetworkErrorRetries(t *testing.T) {
+	t.Parallel()
+
+	c, err := New("http://127.0.0.1:1", testToken, testLibrary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var failure *Error
+	if err := c.Check(context.Background()); !errors.As(err, &failure) || failure.Class != Retry {
+		t.Errorf("err = %v", err)
+	}
+}

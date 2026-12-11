@@ -24,6 +24,8 @@ sh e2e/run.sh                    # end to end against Connect's demo; see the he
   with `bridgekit.MemKV` and fakes.
 - `internal/connect`: the SDK adapters (record store, Materials'
   `routes.call`, the event dispatcher, this module's routes and page).
+- `internal/setup`: the settings to a client, or a sentence saying what to
+  fix; and the token check with spoolbook. No SDK imports.
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,
   `MemKV`), links, the outbox, `PrintID`, and `Migrate`, which rewrites records
   an older release stored (run on every start, before anything reads them; a
