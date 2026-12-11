@@ -320,3 +320,32 @@ func TestEndsCountATwinGoneFromTheLibrary(t *testing.T) {
 		t.Fatalf("gone %v", p.Gone)
 	}
 }
+
+func TestAColorWithSeveralSizesGetsOne(t *testing.T) {
+	sizes := []spoolbook.LibrarySize{
+		{ID: "250g", NetWeight: grams(250)},
+		{ID: "1kg", OPT: "pkg-1kg", NetWeight: grams(1000)},
+		{ID: "2kg", NetWeight: grams(2000)},
+	}
+	c := &match.Color{Filament: "p/pla", ID: "black", Sizes: sizes}
+
+	cases := []struct {
+		name string
+		m    MSpool
+		want string
+	}{
+		{"its package", MSpool{Spool: match.Spool{PackageUUID: "PKG-1KG", Remaining: 100}}, "1kg"},
+		{"the smallest that holds what's left", MSpool{Spool: match.Spool{Remaining: 600}}, "1kg"},
+		{"more than any holds", MSpool{Spool: match.Spool{Remaining: 3000}}, "2kg"},
+	}
+
+	for _, tc := range cases {
+		if got := colorTarget(c, tc.m).Size; got != tc.want {
+			t.Errorf("%s: size %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	if one := colorTarget(&match.Color{Filament: "p/pla", ID: "black", Sizes: sizes[:1]}, MSpool{}); one.Size != "" {
+		t.Errorf("a color with one size sent %q", one.Size)
+	}
+}
