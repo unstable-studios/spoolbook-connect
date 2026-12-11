@@ -150,8 +150,11 @@ func TestMigrateResumesAfterACrash(t *testing.T) {
 // A link or queued update with no spoolbook spool can't be used: the link is
 // no link until the spool is linked again, and the update is moved aside, not
 // warned about for ever. 0.2.6 never writes a converted link back (it reads
-// its Materials spool id as 0), but it does retry an update, and a link
-// could have lost its spool otherwise; this is the record such a write leaves.
+// its Materials spool id as 0), and it drops an update with no valid spool as
+// permanent rather than retrying it. The queued record still occurs: 0.2.6
+// reads a converted link's spool with an empty vendor and queues its amount
+// left under RemainingDelay, and an upgrade before that entry is due finds it.
+// A link could have lost its spool otherwise; these are the records left.
 func TestMigrateAfterARollback(t *testing.T) {
 	t.Parallel()
 

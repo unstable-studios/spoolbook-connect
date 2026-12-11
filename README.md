@@ -232,10 +232,17 @@ names). Nothing is lost and nothing needs doing. While a record can't be
 converted, nothing is sent and `GET /status` says why in `converting`.
 
 Rolling back to 0.2.x keeps the links: it reads a rewritten link as Materials
-spool 0 and never writes it, so they work again after you upgrade. It can't
-send the updates the newer release had queued, and drops them; the next weight
-change queues the current amount again. A link you change while on 0.2.x is
-converted at the next start of a newer release.
+spool 0 and never writes it, so they work again after you upgrade. A link you
+change while on 0.2.x is converted at the next start of a newer release. What
+a rollback costs:
+
+- Every update the newer release had queued is dropped: amounts, prints (the
+  history with their grams) and tool loads and unloads. 0.2.x can't read them.
+  No later weight change brings a dropped print back.
+- Linked spools don't sync while on 0.2.x. It queues each update for a spool
+  with an empty brand, and drops it when it's due.
+- After you upgrade again, a dropped amount goes again only once the weight
+  changes: the link still holds the amount sent before the rollback.
 
 ## Delivery
 
