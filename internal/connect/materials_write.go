@@ -36,6 +36,7 @@ const (
 	CodeNotFound      = "materials/NOT_FOUND"
 	CodeMergeRefused  = "materials/MERGE_REFUSED"
 	CodeSpoolAssigned = "materials/SPOOL_ASSIGNED"
+	CodeSpoolArchived = "materials/SPOOL_ARCHIVED"
 )
 
 // RefusedWith reports whether err is Materials refusing with code.
@@ -236,6 +237,8 @@ func onTool(err error) error {
 		return fmt.Errorf("%w: %w", twins.ErrOnTool, err)
 	case RefusedWith(err, CodeMergeRefused):
 		return fmt.Errorf("%w: %w", twins.ErrMergeRefused, err)
+	case RefusedWith(err, CodeSpoolArchived):
+		return fmt.Errorf("%w: %w", twins.ErrArchived, err)
 	}
 
 	return err

@@ -3,6 +3,7 @@ package twins
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -342,7 +343,7 @@ func TestAddToSpoolbookSendsBatchesAndLinks(t *testing.T) {
 
 	g := Group{}
 	for i := int64(1); i <= 60; i++ {
-		m := MSpool{Spool: match.Spool{ID: i, Remaining: float64(i)}}
+		m := MSpool{Spool: match.Spool{ID: i, UUID: fmt.Sprintf("u-%d", i), Remaining: float64(i)}}
 		if i == 2 {
 			m.Source, m.UUID = "printer", "tag-2"
 		}
@@ -352,7 +353,7 @@ func TestAddToSpoolbookSendsBatchesAndLinks(t *testing.T) {
 	}
 
 	plan.Groups = []Group{g}
-	sb := &fakeSpoolbook{refuse: map[string]bool{"materials/7": true}}
+	sb := &fakeSpoolbook{refuse: map[string]bool{"materials/u-7": true}}
 	r, links := runner(&fakeMaterials{stock: stock})
 	r.Spoolbook = sb
 
@@ -363,7 +364,7 @@ func TestAddToSpoolbookSendsBatchesAndLinks(t *testing.T) {
 	}
 
 	first := sb.requests[0]
-	if first[1].Tag != "tag-2" || first[0].Tag != "" || *first[2].Remaining != 3 || first[2].Key != "materials/3" {
+	if first[1].Tag != "tag-2" || first[0].Tag != "" || *first[2].Remaining != 3 || first[2].Key != "materials/u-3" {
 		t.Fatalf("sent %+v", first[:3])
 	}
 
@@ -371,7 +372,7 @@ func TestAddToSpoolbookSendsBatchesAndLinks(t *testing.T) {
 		t.Fatalf("report %+v", rep)
 	}
 
-	if l, err := links.Get(context.Background(), 3); err != nil || l.Spool.String() != "made/materials-3/1" {
+	if l, err := links.Get(context.Background(), 3); err != nil || l.Spool.String() != "made/materials-u-3/1" {
 		t.Fatalf("link %+v %v", l, err)
 	}
 }
@@ -440,5 +441,28 @@ func TestMergeWaitsForASpoolOnATool(t *testing.T) {
 
 	if _, err := links.Get(ctx, 12); err != nil || len(m.patches) != 0 {
 		t.Fatalf("changed something while the spool is on a tool: %v %v", err, m.patches)
+	}
+}
+
+func TestMergeIntoAnArchivedHandTwinOnlyMovesTheLink(t *testing.T) {
+	m := &fakeMaterials{stock: []MSpool{
+		{Spool: match.Spool{ID: 12}, Archived: true},
+		{Spool: match.Spool{ID: 13, Source: "printer"}},
+	}}
+	r, links := runner(m)
+	ctx := context.Background()
+
+	_ = links.Put(ctx, bridgekit.Link{OutsideSpool: 12, Spool: spoolbook.Spool{Brand: "p", Filament: "pla", Spool: "6"}})
+
+	if err := r.Do(ctx, Action{Kind: Merge, Materials: 12, Into: 13, Spoolbook: "p/pla/6"}, m.stock); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(m.merged) != 0 {
+		t.Fatalf("merged an archived spool: %v", m.merged)
+	}
+
+	if l, err := links.Get(ctx, 13); err != nil || l.Spool.String() != "p/pla/6" {
+		t.Fatalf("tag link %+v %v", l, err)
 	}
 }

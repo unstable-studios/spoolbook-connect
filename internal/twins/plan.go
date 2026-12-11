@@ -260,6 +260,12 @@ func Build(in Input) Plan {
 			if twin, linked := linkedS[d.Spool]; linked && twin != m.ID {
 				if hand := live[twin]; hand.Source != "printer" {
 					taken[d.Spool] = true
+
+					if hand.OnTool && !hand.Archived {
+						// Materials won't merge it while it's on a tool: wait
+						continue
+					}
+
 					g := groupFor(&plan, colors, keyOf[d.Spool])
 					g.Actions = append(g.Actions, Action{Kind: Merge, Materials: twin, Into: m.ID, Spoolbook: d.Spool, Rung: d.Rung.String()})
 

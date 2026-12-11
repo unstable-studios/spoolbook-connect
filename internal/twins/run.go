@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +55,8 @@ var (
 	// ErrOnTool: the spool is on a printer tool, so it can't be archived or
 	// merged until it comes off.
 	ErrOnTool = errors.New("twins: spool is on a printer tool")
+	// ErrArchived is Materials refusing a spool already archived.
+	ErrArchived = errors.New("twins: spool is archived")
 )
 
 // ReplacedNote is the archive note of a hand-made twin a tag spool replaced.
@@ -550,13 +551,21 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 
 	for _, a := range actions {
 		m, ok := byID[a.Materials]
-		if !ok || a.Target == nil {
+
+		switch {
+		case !ok:
 			fail(a, "the Materials spool is gone")
+			continue
+		case a.Target == nil:
+			fail(a, "nothing says what to add it as")
+			continue
+		case m.UUID == "":
+			fail(a, "the Materials spool has no uuid")
 			continue
 		}
 
 		left := m.Remaining
-		c := spoolbook.CreateSpool{Key: CreateKey(m.ID), Target: *a.Target, Remaining: &left}
+		c := spoolbook.CreateSpool{Key: CreateKey(m.UUID), Target: *a.Target, Remaining: &left}
 		if m.Source == "printer" {
 			c.Tag = m.UUID
 		}
@@ -583,7 +592,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	}
 
 	for _, a := range sent {
-		c, ok := answers[CreateKey(a.Materials)]
+		c, ok := answers[CreateKey(byID[a.Materials].UUID)]
 
 		switch {
 		case !ok:
@@ -602,8 +611,9 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	return rep
 }
 
-// CreateKey is a Materials spool's key in spoolbook's create route.
-func CreateKey(id int64) string { return "materials/" + strconv.FormatInt(id, 10) }
+// CreateKey is a Materials spool's key in spoolbook's create route: its
+// uuid, which no other Materials database reuses, unlike its id.
+func CreateKey(uuid string) string { return "materials/" + uuid }
 
 // merge folds a hand-made Materials twin into the spool a printer read from
 // the same tag, and moves the link to it. When Materials refuses the merge
@@ -611,10 +621,23 @@ func CreateKey(id int64) string { return "materials/" + strconv.FormatInt(id, 10
 // archived, its place carried over. A hand twin on a tool waits until it
 // comes off.
 func (r *Runner) merge(ctx context.Context, a Action, stock []MSpool) error {
-	err := r.Materials.Merge(ctx, a.Materials, a.Into)
+	if stock == nil {
+		var err error
+		if stock, err = r.Materials.Stock(ctx); err != nil {
+			return err
+		}
+	}
+
+	var err error
+
+	// an archived hand twin has left stock: Materials won't merge it, and
+	// only the link moves
+	if hand, ok := spoolIn(stock, a.Materials); !ok || !hand.Archived {
+		err = r.Materials.Merge(ctx, a.Materials, a.Into)
+	}
 
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, ErrArchived):
 	case errors.Is(err, ErrOnTool):
 		return fmt.Errorf("spool %d is on a printer tool; it merges once it comes off: %w", a.Materials, err)
 	case errors.Is(err, ErrMergeRefused):
@@ -646,11 +669,11 @@ func (r *Runner) replace(ctx context.Context, a Action, stock []MSpool) error {
 		}
 	}
 
-	for _, m := range stock {
-		if m.ID == a.Materials && m.LocationID != nil {
-			if err := r.Materials.Patch(ctx, a.Into, Patch{LocationID: m.LocationID}); err != nil {
-				return fmt.Errorf("move spool %d to its twin's place: %w", a.Into, err)
-			}
+	// as a merge does: the location only where the tag spool has none
+	hand, _ := spoolIn(stock, a.Materials)
+	if tag, ok := spoolIn(stock, a.Into); hand.LocationID != nil && ok && tag.LocationID == nil {
+		if err := r.Materials.Patch(ctx, a.Into, Patch{LocationID: hand.LocationID}); err != nil {
+			return fmt.Errorf("move spool %d to its twin's place: %w", a.Into, err)
 		}
 	}
 
@@ -660,4 +683,14 @@ func (r *Runner) replace(ctx context.Context, a Action, stock []MSpool) error {
 	}
 
 	return nil
+}
+
+func spoolIn(stock []MSpool, id int64) (MSpool, bool) {
+	for _, m := range stock {
+		if m.ID == id {
+			return m, true
+		}
+	}
+
+	return MSpool{}, false
 }
