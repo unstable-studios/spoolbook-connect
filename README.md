@@ -180,7 +180,7 @@ or later, Node 22 and pnpm 11).
       color names;
    3. the barcode (GTIN) of Materials' package, against a Spoolbook size's;
    4. brand, material and a near color (RGB distance 60 or less), when only
-      one spoolbook color fits.
+      one Spoolbook color fits.
 
    Within a color, spools pair by the closest amount left. Spools left over
    are added to the other side: a Spoolbook spool goes into Materials on its
