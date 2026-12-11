@@ -151,8 +151,12 @@
     })),
   );
 
+  /** Saves still to land: Apply waits for none. */
+  let unsaved = $state(0);
+
   const save = (next: Picks) => {
     picks = next;
+    unsaved += 1;
     saving = true;
     failed = undefined;
     queue = queue.then(async () => {
@@ -162,7 +166,8 @@
         failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
         picks = plan.picks;
       } finally {
-        saving = false;
+        unsaved -= 1;
+        saving = unsaved > 0;
       }
     });
     return queue;
@@ -222,6 +227,7 @@
     applying = true;
     failed = undefined;
     try {
+      await queue;
       job = (await routes.apply()) ?? null;
       applied = true;
     } catch (err) {
@@ -244,9 +250,9 @@
     }
   };
 
-  // focus follows the job: to its progress, then to its result
+  // focus follows an Apply made here: to its progress, then to its result
   $effect(() => {
-    (progress ?? result)?.focus();
+    if (applied) (progress ?? result)?.focus();
   });
 </script>
 
