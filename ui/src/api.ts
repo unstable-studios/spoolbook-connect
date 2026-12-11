@@ -79,20 +79,27 @@ export const apiOn = (host: ModuleHost): Api => {
     picks: async (picks) =>
       routes.putPlanPicks({ query: { token: await tokenNow() }, body: picks }),
     apply: async () =>
-      (await routes.applyPlan({ query: { token: await tokenNow() } })).job ??
-      null,
+      (
+        await routes.applyPlan({
+          query: { token: await tokenNow() },
+          body: {},
+        })
+      ).job ?? null,
     dismiss: async () => {
-      await routes.dismissPlan({ query: { token: await tokenNow() } });
+      await routes.dismissPlan({
+        query: { token: await tokenNow() },
+        body: {},
+      });
     },
     job: async (signal) => (await routes.readPlanJob({}, signal)).job ?? null,
     pairing: (signal) => routes.readPairing({}, signal),
     pair: async () =>
-      routes.startPairing({ query: { token: await tokenNow() } }),
+      routes.startPairing({ query: { token: await tokenNow() }, body: {} }),
     cancelPairing: async () => {
       await routes.cancelPairing({ query: { token: await tokenNow() } });
     },
     disconnect: async () => {
-      await routes.disconnect({ query: { token: await tokenNow() } });
+      await routes.disconnect({ query: { token: await tokenNow() }, body: {} });
     },
     tools: async (deviceId, signal) =>
       (await routes.listPrinterTools({ path: { device_id: deviceId } }, signal))
@@ -112,11 +119,43 @@ export const refusalCode = (err: unknown): string | undefined => {
   return typeof code === 'string' ? code : undefined;
 };
 
-/** The sentence a refusal of this module's carries, for a person to read. */
-export const refusalTitle = (err: unknown): string | undefined => {
+/** The sentence a refusal of this module's carries, as the server wrote it. */
+const refusalTitle = (err: unknown): string | undefined => {
   const body = refusal(err).body as { title?: unknown } | string | undefined;
 
   return typeof body === 'object' && typeof body.title === 'string'
     ? body.title
     : undefined;
+};
+
+// Refusals whose server title is written for whoever calls the API, keyed to
+// what a person reads instead. The rest are written for people already.
+const plain: Record<string, string> = {
+  'spoolbook-connect/content-type': 'spoolbook.errors.outOfDate',
+  'spoolbook-connect/token': 'spoolbook.errors.outOfDate',
+  'spoolbook-connect/body': 'spoolbook.errors.outOfDate',
+  'spoolbook-connect/spool': 'spoolbook.errors.outOfDate',
+  'spoolbook-connect/signed-out': 'spoolbook.errors.signedOut',
+};
+
+/**
+ * What to tell a person about a failed call: what happened and what to do.
+ * Never the protocol text a refusal carries for a developer.
+ */
+export const refusalText = (
+  err: unknown,
+  t: (key: string) => string,
+): string => {
+  const code = refusalCode(err);
+  const key = code === undefined ? undefined : plain[code];
+  if (key !== undefined) return t(key);
+
+  const title = code?.startsWith('spoolbook-connect/')
+    ? refusalTitle(err)
+    : undefined;
+  if (title !== undefined) return title;
+
+  return err instanceof Error && err.name === 'NetworkError'
+    ? t('spoolbook.errors.network')
+    : t('spoolbook.errors.unknown');
 };

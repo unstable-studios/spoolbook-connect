@@ -518,6 +518,17 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "An empty JSON object. A JSON body is what a form on another site can't send.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          }
+        },
         "description": "Starts making the plan in the background, then makes twins automatically from then on. GET /plan/job follows it.",
         "responses": {
           "202": {
@@ -588,6 +599,17 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "An empty JSON object. A JSON body is what a form on another site can't send.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          }
+        },
         "description": "Hides the review on the Spools page. Nothing is made until the plan is applied.",
         "responses": {
           "204": {
@@ -707,6 +729,17 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "An empty JSON object. A JSON body is what a form on another site can't send.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          }
+        },
         "description": "Asks Spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.",
         "responses": {
           "200": {
@@ -828,6 +861,17 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "An empty JSON object. A JSON body is what a form on another site can't send.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          }
+        },
         "description": "Stops sending, forgets the pairing, and deletes its token in Spoolbook (retried until Spoolbook answers). Links stay.",
         "responses": {
           "204": {
@@ -1604,6 +1648,11 @@
             "description": "The linked spool's page in Spoolbook, where it is now. Absent while no library is set up."
           }
         }
+      },
+      "Empty": {
+        "type": "object",
+        "description": "An empty object.",
+        "additionalProperties": false
       }
     }
   }

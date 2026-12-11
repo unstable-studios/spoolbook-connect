@@ -300,7 +300,7 @@ func (rt *Routes) guarded(next http.HandlerFunc) http.HandlerFunc {
 
 		ok, err := rt.tokenOK(r.Context(), principal, r.URL.Query().Get("token"))
 		if err != nil {
-			refuse(w, http.StatusBadGateway, "store", "Can't read this module's store. Try again.")
+			refuse(w, http.StatusBadGateway, "store", "Connect couldn't read this module's data. Try again.")
 			return
 		}
 
@@ -325,7 +325,7 @@ func (rt *Routes) token(w http.ResponseWriter, r *http.Request) {
 
 	tok, err := rt.formToken(r.Context(), principal)
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "store", "Can't read this module's store. Try again.")
+		refuse(w, http.StatusBadGateway, "store", "Connect couldn't read this module's data. Try again.")
 		return
 	}
 
@@ -364,10 +364,16 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Spoolbook makes these ids, so a bad one isn't fixed by trying again
+	if err := body.Validate(); err != nil {
+		refuse(w, http.StatusBadRequest, "link", "Its Spoolbook ID has characters this module can't store. Pick another spool.")
+		return
+	}
+
 	link := bridgekit.Link{OutsideSpool: id, Spool: body}
 	before := rt.linkOf(r.Context(), id)
 	if err := rt.Links.Put(r.Context(), link); err != nil {
-		refuse(w, http.StatusBadRequest, "link", err.Error())
+		refuse(w, http.StatusBadGateway, "store", "Connect couldn't save it. Try again.")
 		return
 	}
 

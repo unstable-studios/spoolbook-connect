@@ -9,11 +9,12 @@
   import {
     Alert,
     AlertDescription,
+    AlertTitle,
     Button,
     ConfirmDialog,
   } from '@prusa/connect-ui/primitives';
 
-  import { refusalTitle, type Api, type Pairing } from '../api';
+  import { refusalText, type Api, type Pairing } from '../api';
   import { heldHost } from '../host';
 
   interface Props {
@@ -29,7 +30,7 @@
 
   let pairing = $state<Pairing | undefined>(undefined);
   let busy = $state(false);
-  let failed = $state<string | undefined>(undefined);
+  let failed = $state<{ title: string; text: string } | undefined>(undefined);
 
   const read = async () => {
     try {
@@ -55,7 +56,7 @@
     return () => clearInterval(every);
   });
 
-  const act = async (what: () => Promise<unknown>) => {
+  const act = async (title: string, what: () => Promise<unknown>) => {
     busy = true;
     failed = undefined;
     try {
@@ -63,7 +64,7 @@
       await read();
       onChange();
     } catch (err) {
-      failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+      failed = { title, text: refusalText(err, t) };
     } finally {
       busy = false;
     }
@@ -98,7 +99,8 @@
 
     {#if failed}
       <Alert variant="destructive">
-        <AlertDescription>{failed}</AlertDescription>
+        <AlertTitle>{failed.title}</AlertTitle>
+        <AlertDescription>{failed.text}</AlertDescription>
       </Alert>
     {/if}
 
@@ -134,7 +136,10 @@
         <Button
           variant="secondary"
           disabled={busy}
-          onclick={() => void act(() => routes.cancelPairing())}
+          onclick={() =>
+            void act(t('spoolbook.pairing.notCancelled'), () =>
+              routes.cancelPairing(),
+            )}
         >
           {t('spoolbook.pairing.cancel')}
         </Button>
@@ -152,7 +157,10 @@
           })}
           description={t('spoolbook.pairing.disconnectBody')}
           confirmLabel={t('spoolbook.pairing.disconnect')}
-          onConfirm={() => void act(() => routes.disconnect())}
+          onConfirm={() =>
+            void act(t('spoolbook.pairing.notDisconnected'), () =>
+              routes.disconnect(),
+            )}
         >
           {#snippet trigger({ props }: { props: Record<string, unknown> })}
             <Button {...props} variant="secondary" pending={busy}>
@@ -168,7 +176,11 @@
         <p class="text-body">{t('spoolbook.pairing.denied')}</p>
       {/if}
       <div>
-        <Button pending={busy} onclick={() => void act(() => routes.pair())}>
+        <Button
+          pending={busy}
+          onclick={() =>
+            void act(t('spoolbook.pairing.notPaired'), () => routes.pair())}
+        >
           {t('spoolbook.pairing.start')}
         </Button>
       </div>
