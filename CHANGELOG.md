@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.3...v0.3.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ui:** send JSON on every guarded write, and explain first sync ([#70](https://github.com/unstable-studios/spoolbook-connect/issues/70)) ([83bebf4](https://github.com/unstable-studios/spoolbook-connect/commit/83bebf4364eaf353c4790b9360fd91980d496d2d))
+
 ## [0.3.3](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.2...v0.3.3) (2026-12-11)
 
 
