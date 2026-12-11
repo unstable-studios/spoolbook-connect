@@ -1,6 +1,6 @@
 name: spoolbook
 kind: sink
-version: 0.3.0
+version: 0.3.1
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 title: spoolbook
 summary: >-
@@ -47,18 +47,14 @@ options:
   - key: token
     type: secret
     summary: >-
-      A library token from spoolbook, under Manage libraries, then API
-      tokens. Nothing is sent until it's entered.
+      A library token from spoolbook, under Manage libraries, then API tokens.
+      Nothing is sent until it's entered.
   - key: library
     type: string
     summary: >-
-      The spoolbook library ID the token belongs to. Nothing is sent until
-      it's entered.
+      The spoolbook library ID the token belongs to. Nothing is sent until it's
+      entered.
 ui:
-  # The bundle's entry, relative to the bundle root (scripts/release.sh puts
-  # ui/dist in the release). Built from ui/ against Connect's component
-  # library; every page and tab below has one host.register call behind it in
-  # ui/src/index.ts.
   entry: ui/index.js
   library: '>=0.0.1 <1.0.0'
   contributes:

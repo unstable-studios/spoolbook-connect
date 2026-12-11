@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.1](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.0...v0.3.1) (2026-12-11)
+
+
+### Features
+
+* start without a token and say what to set up ([#37](https://github.com/unstable-studios/spoolbook-connect/issues/37)) ([723bc22](https://github.com/unstable-studios/spoolbook-connect/commit/723bc2274e791833aa38f5f13c5b0f5245fb0df8))
+* **ui:** native spools page and connection tab ([#53](https://github.com/unstable-studios/spoolbook-connect/issues/53)) ([61a3788](https://github.com/unstable-studios/spoolbook-connect/commit/61a378895752e92c04d9d6a6b1ba56cd44fb74a6))
+
+
+### Documentation
+
+* design spoolbook-connect as a native connect extension ([#38](https://github.com/unstable-studios/spoolbook-connect/issues/38)) ([c676255](https://github.com/unstable-studios/spoolbook-connect/commit/c6762550bf9e6bfb720c6e75c07051c3d79804bd))
+
 ## [0.3.0](https://github.com/unstable-studios/spoolbook-connect/compare/v0.2.6...v0.3.0) (2026-12-10)
 
 
