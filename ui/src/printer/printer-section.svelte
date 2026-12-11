@@ -2,7 +2,20 @@
   The spoolbook section at the foot of a printer's Status tab: each tool, the
   spool on it, the grams Materials has left on it, and its spool in spoolbook.
 -->
+<script module lang="ts">
+  import type { ModuleHost } from '@prusa/connect-ui/slots';
+
+  import type { ToolRow } from '../api';
+
+  // The last list read for each printer, for each host the bundle runs
+  // under. The host may draw the section again (a new Status tab, a fleet
+  // poll): it opens on what it showed, not blank.
+  const lastOf = new WeakMap<ModuleHost, Map<string, ToolRow[]>>();
+</script>
+
 <script lang="ts">
+  import { untrack } from 'svelte';
+
   import {
     Alert,
     AlertDescription,
@@ -13,9 +26,13 @@
     MaterialSwatch,
     Skeleton,
   } from '@prusa/connect-ui/primitives';
+  import { printerHref } from '@prusa/connect-ui/shell';
+  import { moduleTabId } from '@prusa/connect-ui/slots';
 
-  import { apiOn, type ToolRow } from '../api';
+  import { apiOn } from '../api';
   import { heldHost } from '../host';
+  import { followTools } from './follow';
+  import { shownTools, singleHead, toolsKey } from './shown';
   import { toolLabel } from './tool-label';
 
   interface Props {
@@ -26,23 +43,38 @@
   const host = heldHost();
   const t = host.t;
   const routes = apiOn(host);
+  // a cache read on mount, never drawn from, so not reactive
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const last = lastOf.get(host) ?? new Map<string, ToolRow[]>();
+  lastOf.set(host, last);
 
-  let tools = $state<ToolRow[] | undefined>(undefined);
+  // Materials' Tools tab on this printer, where a spool is put on a tool.
+  const MATERIALS = 'com.github.aux.prusa3d.materials';
+  const assignHref = $derived(
+    printerHref(deviceId, moduleTabId(MATERIALS, 'tools')),
+  );
+
+  let tools = $state<ToolRow[] | undefined>(untrack(() => last.get(deviceId)));
   let failed = $state(false);
+
+  const same = (a: readonly ToolRow[] | undefined, b: readonly ToolRow[]) =>
+    a !== undefined && JSON.stringify(a) === JSON.stringify(b);
 
   const read = async (id: string, signal: AbortSignal) => {
     try {
       const got = await routes.tools(id, signal);
       if (signal.aborted) return;
-      tools = got;
+      last.set(id, got);
+      // the same answer leaves the list as it is drawn
+      if (!same(tools, got)) tools = got;
       failed = false;
     } catch {
       if (signal.aborted) return;
-      failed = true;
+      // a failed refresh keeps the list it has
+      if (tools === undefined) failed = true;
     }
   };
 
-  // Read again for another printer, and stop a read the person left.
   let reading: AbortController | undefined;
   const readNow = (id: string) => {
     reading?.abort();
@@ -51,16 +83,67 @@
     void read(id, signal);
   };
 
+  // Another printer: its own last list, or loading.
+  let shownFor = untrack(() => deviceId);
   $effect(() => {
-    tools = undefined;
-    failed = false;
-    readNow(deviceId);
-
-    return () => reading?.abort();
+    if (deviceId !== shownFor) {
+      shownFor = deviceId;
+      tools = last.get(deviceId);
+      failed = false;
+    }
   });
 
-  const single = $derived(
-    (tools ?? []).filter((tool) => !tool.tool_id.includes('.')).length === 1,
+  // Read on opening, and again when the host's record of the printer's tools
+  // changes. The host draws the section again on every telemetry update,
+  // with the same printer: that reads nothing.
+  const device = $derived(host.fleet.device(deviceId));
+  const key = $derived(toolsKey(device));
+  let readFor: string | undefined;
+  $effect(() => {
+    const at = `${deviceId}|${key}`;
+    if (at === readFor) return;
+    readFor = at;
+    const id = deviceId;
+    untrack(() => {
+      readNow(id);
+    });
+  });
+
+  // And when Materials tells of a change to this printer's tools or their
+  // spools: the record doesn't follow those.
+  let following: { id: string; stop: AbortController } | undefined;
+  $effect(() => {
+    const id = deviceId;
+    if (following?.id === id) return;
+    following?.stop.abort();
+    const stop = new AbortController();
+    following = { id, stop };
+    untrack(() => {
+      followTools(
+        host.client,
+        id,
+        () => (tools ?? []).flatMap((tool) => tool.spool_id ?? []),
+        () => {
+          readNow(id);
+        },
+        AbortSignal.any([stop.signal, host.signal]),
+      );
+    });
+  });
+  $effect(() => () => {
+    reading?.abort();
+    following?.stop.abort();
+  });
+
+  // Until the fleet answers, which tools are in use isn't known yet.
+  const shown = $derived(
+    tools && (device !== undefined || host.fleet.loaded)
+      ? shownTools(tools, device)
+      : undefined,
+  );
+  const single = $derived(singleHead(shown ?? []));
+  const anySpool = $derived(
+    (shown ?? []).some((tool) => tool.spool_id !== undefined),
   );
   const nameOf = (tool: ToolRow): string => {
     const name = [tool.brand_name, tool.material_name]
@@ -89,19 +172,25 @@
           >
         </AlertDescription>
       </Alert>
-    {:else if tools === undefined}
+    {:else if shown === undefined}
       <Skeleton
         class="h-10"
         role="status"
         aria-label={t('spoolbook.printer.loading')}
       />
-    {:else if tools.length === 0}
-      <p class="text-sm text-muted-foreground">
-        {t('spoolbook.printer.noTools')}
+    {:else if !anySpool}
+      <p
+        class="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground"
+      >
+        <span>{t('spoolbook.printer.none')}</span>
+        <a
+          class="text-sm text-link underline-offset-4 hover:underline"
+          href={assignHref}>{t('spoolbook.printer.assign')}</a
+        >
       </p>
     {:else}
       <ul class="flex flex-col divide-y divide-border">
-        {#each tools as tool (tool.tool_id)}
+        {#each shown as tool (tool.tool_id)}
           <li
             class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0"
             data-part="tool"
@@ -110,9 +199,13 @@
               {toolLabel(t, tool.tool_id, single)}
             </span>
             {#if tool.spool_id === undefined}
-              <span class="text-sm text-muted-foreground">
+              <span class="flex-1 text-sm text-muted-foreground">
                 {t('spoolbook.printer.noSpool')}
               </span>
+              <a
+                class="text-sm text-link underline-offset-4 hover:underline"
+                href={assignHref}>{t('spoolbook.printer.assign')}</a
+              >
             {:else}
               <span class="flex min-w-0 flex-1 items-center gap-2">
                 <MaterialSwatch
