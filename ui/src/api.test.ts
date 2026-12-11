@@ -1,6 +1,7 @@
 // Every write through the real generated client, on a real PrusaConnect: the
 // module refuses a POST or PUT that isn't JSON (guarded in
 // internal/connect/routes.go), so each one must carry the header and a body.
+import { operationTable } from 'spoolbook-connect-client';
 import { describe, expect, it } from 'vitest';
 
 import { apiOn, refusalText, type Api } from './api';
@@ -19,6 +20,33 @@ const writes: Record<string, (api: Api) => Promise<unknown>> = {
 };
 
 describe('writes', () => {
+  it('covers every write the document declares', async () => {
+    const declared = Object.values(operationTable)
+      .filter((op) => op.method !== 'GET')
+      .map((op) => `${op.method} ${op.path}`)
+      .sort();
+
+    const sent = new Set<string>();
+    for (const write of Object.values(writes)) {
+      const stub = stubHost([
+        { status: 200, body: { token: 't0k' } },
+        { status: 200, body: {} },
+      ]);
+      await write(apiOn(stub.host));
+
+      const call = stub.calls.at(-1);
+      const path = new URL(call?.url ?? '', 'http://x').pathname;
+      const op = Object.values(operationTable).find(
+        (o) =>
+          o.method === call?.method &&
+          new RegExp(`^${o.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path),
+      );
+      if (op) sent.add(`${op.method} ${op.path}`);
+    }
+
+    expect([...sent].sort()).toEqual(declared);
+  });
+
   for (const [name, write] of Object.entries(writes)) {
     it(`${name} sends what the guard accepts`, async () => {
       const stub = stubHost([

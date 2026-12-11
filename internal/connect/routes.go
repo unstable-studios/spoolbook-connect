@@ -364,10 +364,16 @@ func (rt *Routes) putLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Spoolbook makes these ids, so a bad one isn't fixed by trying again
+	if err := body.Validate(); err != nil {
+		refuse(w, http.StatusBadRequest, "link", "Its Spoolbook ID has characters this module can't store. Pick another spool.")
+		return
+	}
+
 	link := bridgekit.Link{OutsideSpool: id, Spool: body}
 	before := rt.linkOf(r.Context(), id)
 	if err := rt.Links.Put(r.Context(), link); err != nil {
-		refuse(w, http.StatusBadRequest, "link", err.Error())
+		refuse(w, http.StatusBadGateway, "store", "Connect couldn't save it. Try again.")
 		return
 	}
 

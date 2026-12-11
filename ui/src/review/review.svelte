@@ -322,7 +322,7 @@
             <CollapsibleContent>
               <ul class="list-disc ps-5 font-mono text-xs break-words">
                 {#each job.report.failed as f, i (i)}
-                  <li>{f.reason}</li>
+                  <li>{actionLine(f.action)}: {f.reason}</li>
                 {/each}
               </ul>
             </CollapsibleContent>
@@ -395,11 +395,13 @@
                   {g.name}{#if g.color}&nbsp;· {g.color}{/if}
                 </div>
                 <div class="text-sm text-muted-foreground">
-                  {t('spoolbook.review.sides', {
-                    spoolbook: g.spoolbook,
-                    materials: g.materials,
+                  {t('spoolbook.review.row', {
+                    sides: t('spoolbook.review.sides', {
+                      spoolbook: g.spoolbook,
+                      materials: g.materials,
+                    }),
+                    result: summary(g),
                   })}
-                  → {summary(g)}
                 </div>
               </div>
               {#if undecided}
