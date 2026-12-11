@@ -139,7 +139,9 @@ type Error struct {
 	Message string
 	// RetryAfter is what a 429 asked for, 0 when it said nothing.
 	RetryAfter time.Duration
-	Err        error
+	// Location is where a redirect pointed, for Check.
+	Location string
+	Err      error
 }
 
 func (e *Error) Error() string {
@@ -309,6 +311,65 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 	}
 
 	return Result{}, failure
+}
+
+// checkSlug names no spool; spoolbook refuses the token before it looks for
+// one.
+const checkSlug = "_check"
+
+// Check asks spoolbook whether it takes the token for the library, and
+// writes nothing. spoolbook has no route for that, so it sends a body of
+// `null` to a write: spoolbook checks the token (401 for a wrong token or
+// library) before it reads the body (400 bad_request). Only that 400 counts
+// as taken. A failure is an *Error: Retry when spoolbook can't answer (5xx,
+// 429, 409, the network), Pause when it refuses the token or the address
+// redirects, Permanent for any other answer, such as an address that isn't
+// spoolbook.
+func (c *Client) Check(ctx context.Context) error {
+	target := c.base.JoinPath("api", "libraries", c.library, "spools", checkSlug, checkSlug, checkSlug)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader("null"))
+	if err != nil {
+		return &Error{Class: Permanent, Err: err}
+	}
+
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "spoolbook-connect")
+
+	res, err := c.http.Do(req)
+	if err != nil {
+		return &Error{Class: Retry, Err: redact(err, c.token)}
+	}
+	defer res.Body.Close()
+
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+
+	var answer struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &answer)
+
+	if res.StatusCode == http.StatusBadRequest && answer.Error == "bad_request" {
+		return nil
+	}
+
+	failure := &Error{Class: Classify(res.StatusCode), Status: res.StatusCode, Code: answer.Error, Message: answer.Message}
+	if failure.Class != Retry && failure.Class != Pause {
+		failure.Class = Permanent
+	}
+
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		failure.Location = res.Header.Get("Location")
+	}
+
+	if res.StatusCode == http.StatusTooManyRequests {
+		failure.RetryAfter = parseRetryAfter(res.Header.Get("Retry-After"), time.Now())
+	}
+
+	return failure
 }
 
 func firstNonEmpty(a, b string) string {
