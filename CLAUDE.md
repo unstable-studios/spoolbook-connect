@@ -27,6 +27,9 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
 - `internal/connect`: the SDK adapters (record store, Materials'
   `routes.call`, the event dispatcher, this module's routes, and the
   library read for the Spools page).
+- `internal/match`: which spoolbook color a Materials spool is (tag, OPT
+  material, OPT package, GTIN, then brand, type and one near color), and
+  which spool is its twin (closest amount left). Never guesses; no SDK imports.
 - `internal/setup`: the settings to a client, or a sentence saying what to
   fix; and the token check with spoolbook. No SDK imports.
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,

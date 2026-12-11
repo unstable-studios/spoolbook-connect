@@ -351,11 +351,13 @@ type LibraryFilament struct {
 
 // LibraryColor is one color of a filament.
 type LibraryColor struct {
-	ID     string        `json:"id"`
-	Name   string        `json:"name"`
-	Swatch []string      `json:"swatch,omitempty"`
-	OFD    string        `json:"ofd,omitempty"`
-	Sizes  []LibrarySize `json:"sizes"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Swatch []string `json:"swatch,omitempty"`
+	OFD    string   `json:"ofd,omitempty"`
+	// OPT is the color's OpenPrintTag material UUID, when spoolbook knows it.
+	OPT   string        `json:"opt,omitempty"`
+	Sizes []LibrarySize `json:"sizes"`
 }
 
 // LibrarySize is one way a color is sold.
@@ -364,6 +366,8 @@ type LibrarySize struct {
 	NetWeight *float64 `json:"net_weight,omitempty"`
 	Codes     []string `json:"codes,omitempty"`
 	OFD       string   `json:"ofd,omitempty"`
+	// OPT is the size's OpenPrintTag package UUID, when spoolbook knows it.
+	OPT string `json:"opt,omitempty"`
 }
 
 // LibrarySpool is one spool of a filament.
