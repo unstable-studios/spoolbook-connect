@@ -31,6 +31,7 @@
 
   import { apiOn } from '../api';
   import { heldHost } from '../host';
+  import { followTools } from './follow';
   import { shownTools, singleHead, toolsKey } from './shown';
   import { toolLabel } from './tool-label';
 
@@ -92,9 +93,9 @@
     }
   });
 
-  // Read on opening, and again when the printer's tools change: a spool
-  // loaded, a tool picked, grams used. A poll that changes nothing reads
-  // nothing.
+  // Read on opening, and again when the host's record of the printer's tools
+  // changes. The host draws the section again on every telemetry update,
+  // with the same printer: that reads nothing.
   const device = $derived(host.fleet.device(deviceId));
   const key = $derived(toolsKey(device));
   let readFor: string | undefined;
@@ -107,9 +108,39 @@
       readNow(id);
     });
   });
-  $effect(() => () => reading?.abort());
 
-  const shown = $derived(tools && shownTools(tools, device));
+  // And when Materials tells of a change to this printer's tools or their
+  // spools: the record doesn't follow those.
+  let following: { id: string; stop: AbortController } | undefined;
+  $effect(() => {
+    const id = deviceId;
+    if (following?.id === id) return;
+    following?.stop.abort();
+    const stop = new AbortController();
+    following = { id, stop };
+    untrack(() => {
+      followTools(
+        host.client,
+        id,
+        () => (tools ?? []).flatMap((tool) => tool.spool_id ?? []),
+        () => {
+          readNow(id);
+        },
+        AbortSignal.any([stop.signal, host.signal]),
+      );
+    });
+  });
+  $effect(() => () => {
+    reading?.abort();
+    following?.stop.abort();
+  });
+
+  // Until the fleet answers, which tools are in use isn't known yet.
+  const shown = $derived(
+    tools && (device !== undefined || host.fleet.loaded)
+      ? shownTools(tools, device)
+      : undefined,
+  );
   const single = $derived(singleHead(shown ?? []));
   const anySpool = $derived(
     (shown ?? []).some((tool) => tool.spool_id !== undefined),
@@ -141,13 +172,13 @@
           >
         </AlertDescription>
       </Alert>
-    {:else if tools === undefined}
+    {:else if shown === undefined}
       <Skeleton
         class="h-10"
         role="status"
         aria-label={t('spoolbook.printer.loading')}
       />
-    {:else if !shown || !anySpool}
+    {:else if !anySpool}
       <p
         class="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground"
       >

@@ -230,8 +230,9 @@ or later, Node 22 and pnpm 11).
    spool on it or the printer reports it selected or loaded, so a CORE One that
    reports eight heads shows one. **Assign spool** opens Materials' Tools tab
    for a tool with no spool. `GET /printers/{device_id}/tools` lists every
-   tool Materials knows, as JSON. It reads Materials, not Spoolbook, and reads
-   again only when the printer's tools change.
+   tool Materials knows, as JSON. It reads Materials, not Spoolbook: on
+   opening, and again when Materials tells of a change to the printer's tools
+   or their spools, such as grams used while it prints.
 
 5. **On a dashboard.** Add the **Filament left** card: the grams left in the
    library by material, over the spools not used up. It reads the library

@@ -44,6 +44,35 @@ const coreOne = (loaded = false): Reported => ({
   },
 });
 
+interface Told {
+  type: string;
+  payload?: unknown;
+}
+
+/** An event stream a test writes to, in place of GET /api/v1/events. */
+const streamOf = () => {
+  const waiting: ((e: Told) => void)[] = [];
+  const queued: Told[] = [];
+  const tell = (e: Told) => {
+    const next = waiting.shift();
+    if (next) next(e);
+    else queued.push(e);
+  };
+  const events = (options: { signal?: AbortSignal }) => ({
+    async *[Symbol.asyncIterator]() {
+      while (!options.signal?.aborted) {
+        yield await new Promise<Told>((resolve) => {
+          const e = queued.shift();
+          if (e) resolve(e);
+          else waiting.push(resolve);
+        });
+      }
+    },
+  });
+
+  return { events, tell };
+};
+
 const opened = async (
   answers: readonly Answer[],
   deviceId = 'core-one-red',
@@ -51,13 +80,15 @@ const opened = async (
 ) => {
   const stub = stubHost(answers);
   const { fleet, held } = fleetOf(tools);
+  const stream = streamOf();
+  Object.assign(stub.host.client, { events: stream.events });
   const host = { ...stub.host, fleet };
   void setup(host);
   const shown = await render(stub.registered.deviceSection.tools!, {
     props: { deviceId },
   });
 
-  return { ...stub, held, shown, host };
+  return { ...stub, held, shown, host, tell: stream.tell };
 };
 
 const LINKED = {
@@ -151,6 +182,7 @@ describe("the printer's section", () => {
         },
       },
     ]);
+    Object.assign(stub.host.client, { events: streamOf().events });
     void setup(stub.host);
     const shown = await render(stub.registered.deviceSection.tools!, {
       props: { deviceId: 'core-one-red' },
@@ -273,6 +305,43 @@ describe("the printer's section", () => {
     await expect.poll(() => calls.length).toBe(reads + 1);
     expect(page.getByRole('listitem').element()).toBe(row);
     expect(page.getByRole('status').elements()).toHaveLength(0);
+  });
+
+  it("reads again when Materials changes this printer's tools", async () => {
+    const { calls, tell } = await opened(
+      [
+        { status: 200, body: { tools: [LINKED] } },
+        {
+          status: 200,
+          body: { tools: [{ ...LINKED, remaining_weight_g: 600 }] },
+        },
+      ],
+      'core-one-red',
+      coreOne(true),
+    );
+    await expect.element(page.getByText('640 g left')).toBeInTheDocument();
+    const reads = calls.length;
+
+    // another printer, and a spool not on this one: nothing to read
+    tell({
+      type: 'com.github.aux.prusa3d.materials.tool',
+      payload: { device_id: 'core-one-blue', tool_id: '0' },
+    });
+    tell({
+      type: 'com.github.aux.prusa3d.materials.spool',
+      payload: { spool_id: 99 },
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(calls.length).toBe(reads);
+
+    // grams used on this printer's spool: one read for the burst
+    for (let i = 0; i < 3; i++)
+      tell({
+        type: 'com.github.aux.prusa3d.materials.spool',
+        payload: { spool_id: 3 },
+      });
+    await expect.element(page.getByText('600 g left')).toBeInTheDocument();
+    expect(calls.length).toBe(reads + 1);
   });
 
   it('opens again on the last list, and keeps it when a read fails', async () => {
