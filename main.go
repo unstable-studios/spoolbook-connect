@@ -124,10 +124,10 @@ func run() error {
 		}, openAPI)
 	}
 	// token and library are optional in module.yaml, so a fresh install
-	// starts and says what to enter (on the page and in GET /status), rather
+	// starts and says what to enter (on its Connection tab and in GET /status), rather
 	// than failing with the reason only in the host's log. Without them only
 	// the conversion of stored records runs. With them, a check with
-	// spoolbook says on the page whether it takes them, and delivery runs as
+	// spoolbook says on the Connection tab whether it takes them, and delivery runs as
 	// before: a refused token pauses the outbox.
 	serves[wirerpc.MethodConfigure] = wirerpc.Configure(func(_ context.Context, held Settings) error {
 		// plugin.configure comes once, before any other call
@@ -146,7 +146,9 @@ func run() error {
 			routes.SetHost(client.Host())
 			log.Info("sending to spoolbook", "host", client.Host(), "library", held.Library)
 
-			go setup.Probe(ctx, client, routes.SetSetup, log, setup.DefaultWaits)
+			routes.SetLibrary(client)
+
+			go setup.Probe(ctx, client, routes.SetSetup, routes.SetLibraryName, log, setup.DefaultWaits)
 
 			settings := bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token)
 

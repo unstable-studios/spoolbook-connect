@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds the release Connect installs: one directory with module.yaml at its
 # root, one binary per platform named <name>_<GOOS>_<GOARCH>, and a
-# checksums.txt listing every file. Then packs it as a .tar.gz, which
-# `prusa-connect module add -from` also takes.
+# checksums.txt listing every file, and the browser half's bundle in ui/.
+# Then packs it as a .tar.gz, which `prusa-connect module add -from` also
+# takes. Needs scripts/ui-deps.sh run once.
 #
 #   sh scripts/release.sh [out-dir]
 set -eu
@@ -21,6 +22,9 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 cp module.yaml openapi.json LICENSE README.md "$OUT/"
 
+sh scripts/ui-build.sh
+cp -R ui/dist/ui "$OUT/ui"
+
 for platform in $PLATFORMS; do
 	goos=${platform%%_*}
 	goarch=${platform#*_}
@@ -30,7 +34,8 @@ for platform in $PLATFORMS; do
 	CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags='-s -w' -o "$OUT/$binary" .
 done
 
-(cd "$OUT" && sha256sum -- * > checksums.txt)
+# every file, the bundle's included
+(cd "$OUT" && find . -type f ! -name checksums.txt | sed 's|^\./||' | sort | xargs sha256sum -- > checksums.txt)
 
 # entries by their own names: Connect refuses an archive holding "./"
 ARCHIVE=$PWD/spoolbook-connect_$VERSION.tar.gz

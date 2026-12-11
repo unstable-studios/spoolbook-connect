@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
@@ -287,8 +290,6 @@ func newRoutes() (*Routes, http.Handler) {
 	return rt, rt.Handler()
 }
 
-var tokenField = regexp.MustCompile(`name="token" value="([0-9a-f.]+)"`)
-
 func do(h http.Handler, method, target, ctype, body string) *httptest.ResponseRecorder {
 	return doAs(h, "user:operator", method, target, ctype, body)
 }
@@ -385,91 +386,263 @@ func TestTokenIsPerPerson(t *testing.T) {
 	}
 }
 
-func TestPage(t *testing.T) {
-	t.Parallel()
+// fakeLibrary answers Library from a fixed library, counting the reads.
+type fakeLibrary struct {
+	mu    sync.Mutex
+	lib   spoolbook.Library
+	err   error
+	reads []int
+}
 
-	rt, h := newRoutes()
-	form := "application/x-www-form-urlencoded"
+func (f *fakeLibrary) Library(_ context.Context, since int) (spoolbook.Library, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
-	w := do(h, http.MethodGet, "/page", "", "")
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "PLA Galaxy Black") {
-		t.Fatalf("page = %d %s", w.Code, w.Body)
+	f.reads = append(f.reads, since)
+	if f.err != nil {
+		return spoolbook.Library{}, f.err
 	}
 
-	if w.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
-		t.Errorf("headers = %v", w.Header())
+	if since == f.lib.Revision {
+		return spoolbook.Library{Revision: since, Unchanged: true}, nil
 	}
 
-	m := tokenField.FindStringSubmatch(w.Body.String())
-	if m == nil {
-		t.Fatal("the page's forms carry no token")
-	}
+	return f.lib, nil
+}
 
-	tok := "&token=" + m[1]
+func grams(g float64) *float64 { return &g }
 
-	// another site's form: no token, or a wrong one
-	for _, body := range []string{
-		"action=link&materials_spool=1&spoolbook=a/b/c",
-		"action=link&materials_spool=1&spoolbook=a/b/c&token=00",
-	} {
-		if w := do(h, http.MethodPost, "/page", form, body); w.Code != http.StatusForbidden {
-			t.Errorf("%s = %d", body, w.Code)
-		}
-	}
-
-	if _, err := rt.Links.Get(context.Background(), 1); err == nil {
-		t.Fatal("linked without a token")
-	}
-
-	w = do(h, http.MethodPost, "/page", form, "action=link&materials_spool=1&spoolbook="+url.QueryEscape("https://spoolbook.example/app/spool/prusament/pla/a1?lib=x")+tok)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Linked.") || !strings.Contains(w.Body.String(), "prusament/pla/a1") {
-		t.Fatalf("link = %d %s", w.Code, w.Body)
-	}
-
-	if l, err := rt.Links.Get(context.Background(), 1); err != nil || l.Spool.Spool != "a1" {
-		t.Fatalf("link = %+v, %v", l, err)
-	}
-
-	for _, body := range []string{
-		"action=link&materials_spool=1&spoolbook=only/two",
-		"action=link&materials_spool=x&spoolbook=a/b/c",
-		"action=other&materials_spool=1",
-	} {
-		if w := do(h, http.MethodPost, "/page", form, body+tok); w.Code != 400 {
-			t.Errorf("%s = %d", body, w.Code)
-		}
-	}
-
-	w = do(h, http.MethodPost, "/page", form, "action=unlink&materials_spool=1"+tok)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Unlinked.") {
-		t.Fatalf("unlink = %d", w.Code)
+func testLibraryOf() spoolbook.Library {
+	return spoolbook.Library{
+		Revision: 3,
+		Filaments: []spoolbook.LibraryFilament{{
+			ID: "prusament/pla", Brand: "Prusament", Name: "PLA", Material: "PLA",
+			Colors: []spoolbook.LibraryColor{{ID: "galaxy-black", Name: "Galaxy Black", Swatch: []string{"#3D3E3D"}}},
+			Spools: []spoolbook.LibrarySpool{
+				{ID: "s2", Color: "galaxy-black", Remaining: grams(120)},
+				{ID: "s1", Color: "galaxy-black", Remaining: grams(640), Tag: "0b6a5c1e-0000-4000-8000-000000000001"},
+			},
+		}},
+		Moved: []spoolbook.Move{{From: "prusament/pla-old/s1", To: "prusament/pla/s1"}},
 	}
 }
 
-func TestParseSpoolbookRef(t *testing.T) {
+func TestLibraryRoute(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]string{
-		"prusament/pla/a1":    "prusament/pla/a1",
-		" /prusament/pla/a1/": "prusament/pla/a1",
-		"https://spoolbook.unstablestudios.com/app/spool/prusament/pla-galaxy-black/s-3?x=1": "prusament/pla-galaxy-black/s-3",
-		"a/b":     "",
-		"a/b/c d": "",
+	rt, h := newRoutes()
+	now := time.Now()
+	rt.Now = func() time.Time { return now }
+
+	// no settings yet: what to set up, not an error
+	rt.SetSetup("Enter a library token and the library ID in Settings. Nothing is sent until then.")
+	w := do(h, http.MethodGet, "/library", "", "")
+	// Connect's SDK reads the code only from a whole problem document.
+	if ct := w.Header().Get("Content-Type"); ct != "application/problem+json" || !strings.Contains(w.Body.String(), `"status":409`) {
+		t.Errorf("not a problem document: %s %s", ct, w.Body.String())
+	}
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "spoolbook-connect/not-set-up") || !strings.Contains(w.Body.String(), "Enter a library token") {
+		t.Fatalf("not set up = %d %s", w.Code, w.Body)
 	}
 
-	for in, want := range cases {
-		got, err := parseSpoolbookRef(in)
-		if want == "" {
-			if err == nil {
-				t.Errorf("%q accepted as %v", in, got)
+	rt.SetSetup("")
+	if w := do(h, http.MethodGet, "/library", "", ""); w.Code != http.StatusConflict {
+		t.Errorf("no reader = %d", w.Code)
+	}
+
+	// spoolbook down: says so, and the token isn't in it
+	down := &fakeLibrary{err: &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("dial tcp: refused")}}
+	rt.SetLibrary(down)
+	if w := do(h, http.MethodGet, "/library", "", ""); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "spoolbook-connect/spoolbook") {
+		t.Errorf("down = %d %s", w.Code, w.Body)
+	}
+
+	f := &fakeLibrary{lib: testLibraryOf()}
+	rt.SetLibrary(f)
+
+	var got LibraryAnswer
+	w = do(h, http.MethodGet, "/library", "", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	if w.Code != 200 || got.Revision != 3 || len(got.Rows) != 2 || got.Rows[0].Path != "prusament/pla/s1" ||
+		got.Rows[0].Brand != "prusament" || got.Rows[0].Filament != "pla" || got.Rows[0].Color != "Galaxy Black" ||
+		got.Rows[0].Swatch[0] != "#3D3E3D" || *got.Rows[0].Remaining != 640 {
+		t.Fatalf("library = %d %+v", w.Code, got)
+	}
+
+	// read once a minute; then again with the revision, and unchanged keeps the rows
+	do(h, http.MethodGet, "/library", "", "")
+	now = now.Add(LibraryFresh + time.Second)
+	got = LibraryAnswer{}
+	_ = json.Unmarshal(do(h, http.MethodGet, "/library", "", "").Body.Bytes(), &got)
+	if fmt.Sprint(f.reads) != "[0 3]" || len(got.Rows) != 2 {
+		t.Errorf("reads = %v, rows = %d", f.reads, len(got.Rows))
+	}
+}
+
+func TestLibraryWhenSpoolbookGoesDown(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	now := time.Now()
+	rt.Now = func() time.Time { return now }
+
+	f := &fakeLibrary{lib: testLibraryOf()}
+	rt.SetLibrary(f)
+	do(h, http.MethodGet, "/library", "", "")
+
+	// down after a read: the library it had, marked stale
+	f.mu.Lock()
+	f.err = &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("dial tcp: refused")}
+	f.mu.Unlock()
+	now = now.Add(LibraryFresh + time.Second)
+
+	var got LibraryAnswer
+	w := do(h, http.MethodGet, "/library", "", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	if w.Code != 200 || !got.Stale || len(got.Rows) != 2 {
+		t.Fatalf("down after a read = %d %s", w.Code, w.Body)
+	}
+
+	// not asked again until LibraryRetry is up
+	do(h, http.MethodGet, "/library", "", "")
+	now = now.Add(LibraryRetry + time.Second)
+	do(h, http.MethodGet, "/library", "", "")
+	if len(f.reads) != 3 {
+		t.Errorf("reads while down = %v", f.reads)
+	}
+
+	// back: fresh again
+	f.mu.Lock()
+	f.err = nil
+	f.mu.Unlock()
+	now = now.Add(LibraryRetry + time.Second)
+	got = LibraryAnswer{}
+	_ = json.Unmarshal(do(h, http.MethodGet, "/library", "", "").Body.Bytes(), &got)
+	if got.Stale || len(got.Rows) != 2 {
+		t.Errorf("back up = %+v", got)
+	}
+}
+
+func TestLibraryWhileTheTokenCheckCantReachSpoolbook(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	rt.SetSetup(setup.Unreachable)
+	rt.SetLibrary(&fakeLibrary{err: &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("down")}})
+
+	// spoolbook down isn't a setting to fix
+	if w := do(h, http.MethodGet, "/library", "", ""); w.Code != http.StatusBadGateway {
+		t.Errorf("unreachable = %d %s", w.Code, w.Body)
+	}
+}
+
+// slowLibrary answers once release is closed, counting the reads.
+type slowLibrary struct {
+	release chan struct{}
+	mu      sync.Mutex
+	reads   int
+}
+
+func (s *slowLibrary) Library(context.Context, int) (spoolbook.Library, error) {
+	s.mu.Lock()
+	s.reads++
+	s.mu.Unlock()
+	<-s.release
+
+	return testLibraryOf(), nil
+}
+
+func TestLibraryReadsOnceForManyAndDoesntHoldStatus(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	slow := &slowLibrary{release: make(chan struct{})}
+	rt.SetLibrary(slow)
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if w := do(h, http.MethodGet, "/library", "", ""); w.Code != 200 {
+				t.Errorf("library = %d", w.Code)
 			}
+		}()
+	}
 
-			continue
-		}
+	// status answers while the library read is out
+	done := make(chan struct{})
+	go func() {
+		do(h, http.MethodGet, "/status", "", "")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("status waited on the library read")
+	}
 
-		if err != nil || got.String() != want {
-			t.Errorf("%q = %v, %v; want %s", in, got, err, want)
-		}
+	close(slow.release)
+	wg.Wait()
+	if slow.reads != 1 {
+		t.Errorf("reads = %d, want 1", slow.reads)
+	}
+}
+
+func TestLibraryRowsOfABigLibrary(t *testing.T) {
+	t.Parallel()
+
+	lib := testLibraryOf()
+	for i := range 500 {
+		lib.Filaments[0].Spools = append(lib.Filaments[0].Spools, spoolbook.LibrarySpool{ID: fmt.Sprintf("x%03d", i)})
+	}
+
+	// a filament id spoolbook wouldn't send is left out, not a crash
+	lib.Filaments = append(lib.Filaments, spoolbook.LibraryFilament{ID: "nobrand", Spools: []spoolbook.LibrarySpool{{ID: "s"}}})
+
+	rows := LibraryRows(lib)
+	if len(rows) != 502 || rows[len(rows)-1].Path != "prusament/pla/x499" {
+		t.Errorf("rows = %d, last %+v", len(rows), rows[len(rows)-1])
+	}
+}
+
+func TestSpoolsSayWhereALinkMoved(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	rt.SetLibrary(&fakeLibrary{lib: testLibraryOf()})
+	do(h, http.MethodGet, "/library", "", "")
+
+	ctx := context.Background()
+	_ = rt.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: spoolbook.Spool{Brand: "prusament", Filament: "pla-old", Spool: "s1"}})
+
+	var got struct {
+		Spools []SpoolRow `json:"spools"`
+	}
+	_ = json.Unmarshal(do(h, http.MethodGet, "/spools", "", "").Body.Bytes(), &got)
+	if len(got.Spools) == 0 || got.Spools[0].LinkMovedTo != "prusament/pla/s1" {
+		t.Errorf("spools = %+v", got.Spools)
+	}
+}
+
+func TestStatusNamesTheLibrary(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+
+	var st Status
+	_ = json.Unmarshal(do(h, http.MethodGet, "/status", "", "").Body.Bytes(), &st)
+	if st.Library != nil {
+		t.Errorf("library before the check = %+v", st.Library)
+	}
+
+	var self spoolbook.Self
+	self.Library.ID, self.Library.Name = "lib_0123456789abcdef", "Shop"
+	rt.SetLibraryName(self)
+
+	_ = json.Unmarshal(do(h, http.MethodGet, "/status", "", "").Body.Bytes(), &st)
+	if st.Library == nil || st.Library.Name != "Shop" {
+		t.Errorf("library = %+v", st.Library)
 	}
 }
 
@@ -490,10 +663,6 @@ func TestStatusShowsAPause(t *testing.T) {
 	_ = json.Unmarshal(do(h, http.MethodGet, "/status", "", "").Body.Bytes(), &st)
 	if st.Paused == nil || st.Paused.Status != 401 || len(st.Pending) != 1 {
 		t.Fatalf("status = %+v", st)
-	}
-
-	if w := do(h, http.MethodGet, "/page", "", ""); !strings.Contains(w.Body.String(), "refused this module") {
-		t.Error("the page doesn't say so")
 	}
 
 	// nothing left waiting and the wait over: no notice
@@ -524,7 +693,6 @@ func TestSignedOutCantWrite(t *testing.T) {
 		doAs(h, "", http.MethodGet, "/token", "", ""),
 		doAs(h, "", http.MethodPut, "/links/1?token=x", "application/json", `{"brand":"v","filament":"f","spool":"s"}`),
 		doAs(h, "", http.MethodDelete, "/links/1?token=x", "", ""),
-		doAs(h, "", http.MethodPost, "/page", "application/x-www-form-urlencoded", "action=unlink&materials_spool=1&token=x"),
 	} {
 		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Sign in to Connect") {
 			t.Errorf("signed out = %d %s", w.Code, w.Body)
@@ -709,9 +877,9 @@ func TestStatusSaysWhyItIsConverting(t *testing.T) {
 	}
 }
 
-// A module with no token yet has no host, and its status and page say what
+// A module with no token yet has no host, and its status says what
 // to enter.
-func TestStatusAndPageSayWhatToSetUp(t *testing.T) {
+func TestStatusSaysWhatToSetUp(t *testing.T) {
 	t.Parallel()
 
 	kv := bridgekit.NewMemKV()
@@ -727,11 +895,6 @@ func TestStatusAndPageSayWhatToSetUp(t *testing.T) {
 
 	if st.Setup != why || st.Spoolbook != "" {
 		t.Errorf("status = %+v", st)
-	}
-
-	page := do(h, http.MethodGet, "/page", "", "").Body.String()
-	if !strings.Contains(page, why) || strings.Contains(page, "Sends to") {
-		t.Errorf("page = %s", page)
 	}
 
 	rt.SetSetup("")

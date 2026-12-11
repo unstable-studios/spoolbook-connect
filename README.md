@@ -73,15 +73,18 @@ issue unstable-studios/spoolbook#239.
 
 ## Requirements
 
-- Prusa Connect Local 0.1.0-beta.1 or later, with a record backend declared
+- Prusa Connect Local 0.1.0-beta.3 or later, with a record backend declared
   under `resources.db` (the module keeps its links and queue there).
 - The Materials extension (`github.com/prusa3d/materials`), 0.2.5 or later.
-- A spoolbook library you can edit.
+- A spoolbook library you can edit, on a spoolbook that answers who a token
+  is and lists a library's spools (`GET /api/libraries/:id/token` and
+  `GET /api/libraries/:id/spools`, unstable-studios/spoolbook#573 and #574).
 
 ## Install
 
 Connect installs a module from a release: a directory, or a `.tar.gz` of
-one, holding `module.yaml`, a binary per platform and `checksums.txt`.
+one, holding `module.yaml`, a binary per platform, the browser half under
+`ui/` and `checksums.txt`.
 Download `spoolbook-connect_<version>.tar.gz` from this repository's
 [releases](https://github.com/unstable-studios/spoolbook-connect/releases)
 (linux/amd64, linux/arm64 and darwin/arm64), then on the Connect machine:
@@ -106,8 +109,9 @@ To install from the Extensions page instead, name the unpacked release under
 `core.modules_local` (see Connect's "Writing a service module" docs).
 Restart Connect if it was running.
 
-Building it yourself: `sh scripts/release.sh` writes `release/` and the
-`.tar.gz` (needs Go 1.27.4 or later).
+Building it yourself: `sh scripts/ui-deps.sh` once, then
+`sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs Go 1.27.4
+or later, Node 22 and pnpm 11).
 
 ## Set up
 
@@ -126,26 +130,30 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    | `spoolbook_url` | `https://spoolbook.unstablestudios.com` unless you run your own | `https://spoolbook.unstablestudios.com` |
 
    None is required, so the module starts on a fresh install. Until
-   `token` and `library` are entered it sends nothing, and the links page and
-   `GET /status` (`setup`) say what to enter. Once they are, it asks
-   spoolbook whether it takes the token for that library, writing nothing.
+   `token` and `library` are entered it sends nothing, and the
+   **Connection** tab beside Settings, and `GET /status` (`setup`), say what
+   to enter. Once they are, it asks spoolbook who the token is
+   (`GET /api/libraries/:id/token`), writing nothing, and shows the
+   library's name on the Connection tab.
    A wrong token or library, an address that redirects, or one that isn't
    spoolbook shows there the same way, until spoolbook takes the token. It
    checks again within 5 minutes while spoolbook can't answer, and on the
    pause schedule below while it refuses. Delivery doesn't wait for the
    check: a refused token pauses the queue as under Delivery.
 
-3. **Link spools.** Open
-   `/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/page`
-   on your Connect. It lists Materials' spools; paste each one's spoolbook
-   spool, either as `brand/filament/spool` or as the spool page's address
-   (`…/app/spool/<brand>/<filament>/<spool>`), and press Link. The same is
-   available as JSON:
+3. **Link spools.** Open **spoolbook** in Connect's sidebar. It lists
+   Materials' spools grouped by filament and color, the ones still to link
+   first. Pick each one's spoolbook spool from the list beside it: spools of
+   the same brand and a near color come first, and spools already linked or
+   used up are left out. A link whose spoolbook spool was merged or renamed
+   says where it went. The Connection tab lists the order automatic matching
+   will use. The same is available as JSON:
 
    ```sh
    M=http://prusa-connect.local:8080/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect
    A="Authorization: Bearer $PCL_TOKEN"
    curl -H "$A" $M/spools
+   curl -H "$A" $M/library
    T=$(curl -s -H "$A" $M/token | sed 's/.*"token":"\([0-9a-f]*\)".*/\1/')
    curl -H "$A" -H 'Content-Type: application/json' -X PUT "$M/links/12?token=$T" \
      -d '{"brand":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
@@ -153,8 +161,10 @@ Building it yourself: `sh scripts/release.sh` writes `release/` and the
    curl -H "Authorization: Bearer $PCL_TOKEN" $M/status
    ```
 
-   `GET /status` shows what to fix in Settings (`setup`), the updates
-   waiting to go, each with its last error, and the prints in progress.
+   `GET /status` shows what to fix in Settings (`setup`), the library, the
+   updates waiting to go, each with its last error, and the prints in
+   progress. `GET /library` is the library's spools, read from spoolbook at
+   most once a minute.
 
 ## Upgrading and downgrading
 
@@ -179,7 +189,7 @@ converted at the next start of a newer release.
 - On 401 (the token was revoked or rotated, or its maker is no longer an
   editor), 403 (a library limit or role) or a redirect (`spoolbook_url`
   moved), the whole queue pauses: 15 minutes, doubling to 6 hours. Nothing
-  is dropped. `GET /status` and the links page show why while it holds. It
+  is dropped. `GET /status` and the Connection tab show why while it holds. It
   resumes when a send works, or when the module starts with different
   settings (url, library or token); a restart with the same settings keeps
   the pause and its wait.
@@ -200,11 +210,10 @@ converted at the next start of a newer release.
 
 ## What's verified, and what isn't
 
-Checked against the SDK and Materials source at Connect `v0.1.0-beta.2`, and
-run end to end (`e2e/run.sh`, which clones Connect core `v0.1.0-beta.2`)
+Checked against the SDK and Materials source at Connect `v0.1.0-beta.3`, and
+run end to end (`e2e/run.sh`, which clones Connect core `v0.1.0-beta.3`)
 against Connect's own demo server with Materials installed and a stand-in for
-spoolbook. The module still declares `0.1.0-beta.1` as its minimum host
-(`module.yaml`); that version isn't run end to end:
+spoolbook:
 
 - The manifest parses with the SDK's own parser (`manifest.Parse`), and the
   route document with the host's (`routesapi.ParseFragment`); both are tests.
@@ -215,7 +224,9 @@ spoolbook. The module still declares `0.1.0-beta.1` as its minimum host
 - `job.*` events name the printer in the envelope's `subject`
   (`device:<id>`), as Materials itself reads it, and `routes.call` to
   Materials' `/printers/tools` and `/spools` works as the module itself and
-  for the person on the page.
+  for the person signed in.
+- The browser half's Spools page and tabs, in Chromium against a stub host
+  (`ui/`, `pnpm run check`), and the host installing the bundle.
 - Prints reach spoolbook with the token, file name, date, tool and print id;
   an amount left set in Materials reaches spoolbook after the delay.
 
@@ -225,37 +236,19 @@ Not verified yet:
   Materials' weights never drop there and every demo print went with 0 g.
   The drop in `remaining_weight_g` on a real printer (odometer or NFC tag)
   is the design, not yet seen.
-- **The links page in a browser.** It's a plain HTML page with forms served
-  from the module's own route. Whether Connect's web session reaches a module
-  route from a browser (its host auth) hasn't been tried. The JSON routes
-  work with a Connect token. Each form carries a token bound to the person
-  Connect says is asking (an HMAC with a key kept in the store), because
-  Connect passes a module no cookie, `Sec-Fetch-Site` or custom header to
-  check (`routesapi` forwards an allow-list). `PUT` and `DELETE` on `/links`
-  take the same token as `?token=` (from `GET /token`), and `PUT` takes only
-  `Content-Type: application/json`. A token carries its key's epoch. The key
-  is replaced every 30 days, and the one before it is still accepted for a
-  day after. A request Connect hands over with no signed-in person is
-  refused ("Sign in to Connect"), rather than sharing one token. The page and
-  link routes send `Cache-Control: no-store` and `Referrer-Policy:
-  no-referrer`. Connect only forwards `Cache-Control`. The
-  page sends `X-Frame-Options: DENY` and a strict CSP, but Connect's docs say
-  the host keeps its own security headers and drops a module's, so those may
-  never reach the browser. A proper settings tab (`ui.contributes.settings`)
-  needs a browser bundle built against `@prusa/connect-ui`, a follow-up.
-- **Not-configured state in Connect.** Connect's Extensions page shows the
-  host's state for an instance (running, failed) and nothing a module writes:
-  the SDK's wire has no call for a module to report its own status
-  (`plugin.info`, `plugin.configure`, `plugin.ping` and `plugin.shutdown`
-  only). So a module with no token shows as running there, and what to
-  enter is on the links page, in `GET /status` and in the host's log for the
-  instance. Not yet seen on a real Connect install.
-- **The token check.** spoolbook has no route that only checks a token, so
-  the module sends a body of `null` to the spool write: spoolbook checks the
-  token before it reads the body and answers 400 `bad_request` without
-  writing. Only that answer counts as taken. If spoolbook ever reads the
-  body first, every token passes the check, and a wrong one is caught at the
-  first send as before (the queue pauses).
+- **The pages in Connect's own app.** The bundle is tested against a stub
+  host, not yet drawn by a real Connect. Writes (`PUT` and `DELETE` on
+  `/links`) take a token from `GET /token` as `?token=`, bound to the person
+  Connect says is asking (an HMAC with a key kept in the store), and `PUT`
+  takes only `Content-Type: application/json`: Connect passes a module no
+  cookie, `Sec-Fetch-Site` or custom header to check. A token carries its
+  key's epoch; the key is replaced every 30 days and the one before it is
+  still accepted for a day. A request with no signed-in person is refused
+  ("Sign in to Connect").
+- **Not-configured state on the Extensions list.** Connect shows the host's
+  state for an instance (running, failed) there and nothing a module writes,
+  so a module with no token shows as running; the Connection tab and
+  `GET /status` say what to enter.
 - **Egress from an option.** `egress: option: spoolbook_url` is the declared
   form and parses; whether Connect enforces it at run time isn't known.
 - **Tool numbers.** As PrusaSlicer numbers filaments: `e` or `e.0` is tool
@@ -289,6 +282,13 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
   links, the outbox, the fixed print ids and `Migrate`, which converts records
   older releases stored. No SDK imports, so another
   bridge (Spoolman, OctoPrint) can import it.
+- `ui/`: the browser half (Svelte 5 on `@prusa/connect-ui`): the Spools
+  page and the Connection tab. `client/` is its client for
+  this module's routes, generated from `openapi.json` by Connect's
+  `generate-client-sdk -module`. Connect's `@prusa` packages aren't on npm:
+  `sh scripts/ui-deps.sh` clones Connect at the tag into `.prusa-connect/`
+  and builds them, then `sh scripts/ui-build.sh check` runs the checks and
+  builds `ui/dist`.
 - `e2e/`: the end-to-end run against Connect's demo.
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by

@@ -109,8 +109,8 @@ func main() {
 	fmt.Println("weigh spool 2", s, string(b)[:min(len(b), 200)])
 	s, b = do("GET", sb+"/spools", nil)
 	fmt.Println("our spools", s, string(b))
-	s, b = do("GET", sb+"/page", nil)
-	fmt.Println("page", s, len(b))
+	s, b = do("GET", sb+"/library", nil)
+	fmt.Println("library", s, string(b)[:min(len(b), 400)])
 	for i := 0; i < 12; i++ { // three minutes: past the delay before an amount left goes
 		time.Sleep(15 * time.Second)
 		_, st := do("GET", sb+"/status", nil)

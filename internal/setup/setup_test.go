@@ -63,14 +63,19 @@ type checks struct {
 	calls   int
 }
 
-func (c *checks) Check(context.Context) error {
+func (c *checks) Self(context.Context) (spoolbook.Self, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	err := c.answers[min(c.calls, len(c.answers)-1)]
 	c.calls++
 
-	return err
+	var self spoolbook.Self
+	if err == nil {
+		self.Library.ID, self.Library.Name = library, "Shop"
+	}
+
+	return self, err
 }
 
 type reports struct {
@@ -115,7 +120,7 @@ func TestProbe(t *testing.T) {
 			c := &checks{answers: tc.answers}
 			r := &reports{}
 
-			if got := Probe(context.Background(), c, r.report, quiet, fast); got != tc.want {
+			if got := Probe(context.Background(), c, r.report, nil, quiet, fast); got != tc.want {
 				t.Errorf("Probe = %v, want %v", got, tc.want)
 			}
 
@@ -133,7 +138,7 @@ func TestProbeStopsWithTheContext(t *testing.T) {
 	c := &checks{answers: []error{&spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("down")}}}
 
 	done := make(chan bool)
-	go func() { done <- Probe(ctx, c, func(string) {}, quiet, DefaultWaits) }()
+	go func() { done <- Probe(ctx, c, func(string) {}, nil, quiet, DefaultWaits) }()
 
 	cancel()
 
@@ -147,9 +152,10 @@ func TestProbeStopsWithTheContext(t *testing.T) {
 	}
 }
 
-// Against a stand-in that orders its checks as spoolbook's
-// POST /api/libraries/:id/spools/… does: the token, then the body.
-func TestProbeAgainstSpoolbooksOrder(t *testing.T) {
+// Against a stand-in for spoolbook's GET /api/libraries/:id/token: the
+// right token and library are taken and say who they are, anything else is
+// refused, and the check writes nothing.
+func TestProbeAgainstSpoolbook(t *testing.T) {
 	t.Parallel()
 
 	var writes atomic.Int32
@@ -157,23 +163,18 @@ func TestProbeAgainstSpoolbooksOrder(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		if r.Header.Get("Authorization") != "Bearer "+token || !strings.Contains(r.URL.Path, "/"+library+"/") {
+		if r.Method != http.MethodGet {
+			writes.Add(1)
+		}
+
+		if r.Header.Get("Authorization") != "Bearer "+token || r.URL.Path != "/api/libraries/"+library+"/token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":"unauthorized","message":"That token can't write to this library. Create a new API token."}`))
 
 			return
 		}
 
-		raw, _ := io.ReadAll(r.Body)
-		if string(raw) == "null" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":"bad_request","message":"the body must be JSON"}`))
-
-			return
-		}
-
-		writes.Add(1)
-		_, _ = w.Write([]byte(`{"revision":1,"changed":true}`))
+		_, _ = w.Write([]byte(`{"library":{"id":"` + library + `","name":"Shop"},"token":{"id":"0123456789abcdef","name":"Connect"}}`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -191,12 +192,17 @@ func TestProbeAgainstSpoolbooksOrder(t *testing.T) {
 		}
 
 		r := &reports{}
+		var named string
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		got := Probe(ctx, client.WithHTTP(srv.Client()), r.report, quiet, fast)
+		got := Probe(ctx, client.WithHTTP(srv.Client()), r.report, func(s spoolbook.Self) { named = s.Library.Name }, quiet, fast)
 		cancel()
 
 		if got != tc.want {
 			t.Errorf("%s: Probe = %v, want %v (reported %q)", tc.name, got, tc.want, r.seen)
+		}
+
+		if tc.want && named != "Shop" {
+			t.Errorf("%s: library named %q", tc.name, named)
 		}
 
 		if !tc.want && (len(r.seen) == 0 || r.seen[0] != Refused) {

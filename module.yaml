@@ -11,7 +11,7 @@ issue_tracker: https://github.com/unstable-studios/spoolbook-connect/issues
 lifecycle: experimental
 contract_major: 1
 require:
-  core: '>=0.1.0-beta.1'
+  core: '>=0.1.0-beta.3'
   core-bus.subscribe: '*'
   core-device.get: '*'
   core-device.jobs: '*'
@@ -54,3 +54,18 @@ options:
     summary: >-
       The spoolbook library ID the token belongs to. Nothing is sent until
       it's entered.
+ui:
+  # The bundle's entry, relative to the bundle root (scripts/release.sh puts
+  # ui/dist in the release). Built from ui/ against Connect's component
+  # library; every page and tab below has one host.register call behind it in
+  # ui/src/index.ts.
+  entry: ui/index.js
+  library: '>=0.0.1 <1.0.0'
+  contributes:
+    pages:
+      - path: spools
+        title: spoolbook
+        icon: spool
+    settings:
+      - id: connection
+        title: Connection

@@ -1,0 +1,12 @@
+packages:
+  - .
+
+minimumReleaseAge: 4320
+savePrefix: ''
+allowBuilds: {}
+
+# @prusa/connect comes from the prusa-connect checkout scripts/ui-deps.sh makes.
+overrides:
+  '@prusa/connect': 'link:../.prusa-connect/packages/typescript'
+
+autoInstallPeers: false

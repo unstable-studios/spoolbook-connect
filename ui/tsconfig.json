@@ -1,0 +1,20 @@
+{
+  "extends": "@prusa/frontend-standards/tsconfig.json",
+  "compilerOptions": {
+    "types": ["svelte", "vite/client", "node"],
+    // The linked packages are read from their sources in the checkout
+    // scripts/ui-deps.sh makes. spoolbook-connect-client is built first and
+    // read from its declarations.
+    "paths": {
+      "@prusa/connect": ["../.prusa-connect/packages/typescript/src/index.ts"],
+      "@prusa/connect-ui": ["../.prusa-connect/packages/svelte/src/index.ts"],
+      "@prusa/connect-ui/build": [
+        "../.prusa-connect/packages/svelte/build/module.ts"
+      ],
+      "@prusa/connect-ui/*": [
+        "../.prusa-connect/packages/svelte/src/*/index.ts"
+      ]
+    }
+  },
+  "include": ["src", "*.config.ts", "*.config.js", ".prettierrc.js"]
+}

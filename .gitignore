@@ -3,3 +3,9 @@
 /bin/
 *.tar.gz
 /.core/
+
+# the browser half
+/.prusa-connect
+node_modules/
+ui/dist/
+client/dist/

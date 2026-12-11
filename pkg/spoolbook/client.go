@@ -1,9 +1,10 @@
-// Package spoolbook is the client for spoolbook's library-token API: one
-// write that records a spool's amount left, its prints, and the printer tool
-// it is on.
+// Package spoolbook is the client for spoolbook's library-token API, with
+// Authorization: Bearer sbk_<id>_<secret>:
 //
-// POST /api/libraries/<library>/spools/<brand>/<filament>/<spool>
-// with Authorization: Bearer sbk_<id>_<secret>.
+//   - POST /api/libraries/<library>/spools/<brand>/<filament>/<spool> records
+//     a spool's amount left, its prints, and the printer tool it is on.
+//   - GET /api/libraries/<library>/token says who the token is.
+//   - GET /api/libraries/<library>/spools lists the library's spools.
 package spoolbook
 
 import (
@@ -139,7 +140,7 @@ type Error struct {
 	Message string
 	// RetryAfter is what a 429 asked for, 0 when it said nothing.
 	RetryAfter time.Duration
-	// Location is where a redirect pointed, for Check.
+	// Location is where a redirect pointed, for Self.
 	Location string
 	Err      error
 }
@@ -313,28 +314,117 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 	return Result{}, failure
 }
 
-// checkSlug names no spool; spoolbook refuses the token before it looks for
-// one.
-const checkSlug = "_check"
+// Self is who a library token is: GET /api/libraries/<library>/token.
+type Self struct {
+	Library struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"library"`
+	Token struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"token"`
+}
 
-// Check asks spoolbook whether it takes the token for the library, and
-// writes nothing. spoolbook has no route for that, so it sends a body of
-// `null` to a write: spoolbook checks the token (401 for a wrong token or
-// library) before it reads the body (400 bad_request). Only that 400 counts
-// as taken. A failure is an *Error: Retry when spoolbook can't answer (5xx,
-// 429, 409, the network), Pause when it refuses the token or the address
-// redirects, Permanent for any other answer, such as an address that isn't
-// spoolbook.
-func (c *Client) Check(ctx context.Context) error {
-	target := c.base.JoinPath("api", "libraries", c.library, "spools", checkSlug, checkSlug, checkSlug)
+// Library is a library's spools as a bridge reads them:
+// GET /api/libraries/<library>/spools. Unchanged is set, and nothing else
+// but Revision, when the revision asked for is still the library's.
+type Library struct {
+	Revision  int               `json:"revision"`
+	Unchanged bool              `json:"unchanged,omitempty"`
+	Filaments []LibraryFilament `json:"filaments,omitempty"`
+	// Moved maps paths a merge or rename retired to where the spool is now.
+	Moved []Move `json:"moved,omitempty"`
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader("null"))
+// LibraryFilament is one filament of a Library.
+type LibraryFilament struct {
+	// ID is "<brand>/<slug>".
+	ID       string         `json:"id"`
+	Brand    string         `json:"brand"`
+	Name     string         `json:"name"`
+	Material string         `json:"material"`
+	OFD      string         `json:"ofd,omitempty"`
+	Colors   []LibraryColor `json:"colors"`
+	Spools   []LibrarySpool `json:"spools"`
+}
+
+// LibraryColor is one color of a filament.
+type LibraryColor struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Swatch []string      `json:"swatch,omitempty"`
+	OFD    string        `json:"ofd,omitempty"`
+	Sizes  []LibrarySize `json:"sizes"`
+}
+
+// LibrarySize is one way a color is sold.
+type LibrarySize struct {
+	ID        string   `json:"id"`
+	NetWeight *float64 `json:"net_weight,omitempty"`
+	Codes     []string `json:"codes,omitempty"`
+	OFD       string   `json:"ofd,omitempty"`
+}
+
+// LibrarySpool is one spool of a filament.
+type LibrarySpool struct {
+	ID        string   `json:"id"`
+	Color     string   `json:"color,omitempty"`
+	Size      string   `json:"size,omitempty"`
+	Tag       string   `json:"tag,omitempty"`
+	Remaining *float64 `json:"remaining,omitempty"`
+	NetWeight *float64 `json:"net_weight,omitempty"`
+	Finished  string   `json:"finished,omitempty"`
+	Location  string   `json:"location,omitempty"`
+	Lot       string   `json:"lot,omitempty"`
+}
+
+// Move is a spool path ("<brand>/<slug>/<spool>") and where it is now.
+type Move struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// MaxLibraryBytes bounds a library answer.
+const MaxLibraryBytes = 8 << 20
+
+// Self asks spoolbook who the token is, and writes nothing. A failure is an
+// *Error: Retry when spoolbook can't answer (5xx, 429, 409, the network),
+// Pause when it refuses the token or the address redirects, Permanent for any
+// other answer, such as an address that isn't spoolbook.
+func (c *Client) Self(ctx context.Context) (Self, error) {
+	var out Self
+	err := c.get(ctx, c.base.JoinPath("api", "libraries", c.library, "token"), 64<<10, &out)
+	if err == nil && out.Library.ID == "" {
+		err = &Error{Class: Permanent, Status: http.StatusOK, Err: errors.New("the answer names no library")}
+	}
+
+	return out, err
+}
+
+// Library reads the library's spools. since is the revision last read, 0
+// for none; an answer for the same revision is Unchanged. Failures are
+// classed as Self's.
+func (c *Client) Library(ctx context.Context, since int) (Library, error) {
+	target := c.base.JoinPath("api", "libraries", c.library, "spools")
+	if since > 0 {
+		target.RawQuery = url.Values{"since": {strconv.Itoa(since)}}.Encode()
+	}
+
+	var out Library
+	err := c.get(ctx, target, MaxLibraryBytes, &out)
+
+	return out, err
+}
+
+// get reads one JSON answer into out.
+func (c *Client) get(ctx context.Context, target *url.URL, limit int64, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		return &Error{Class: Permanent, Err: err}
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "spoolbook-connect")
 
@@ -344,17 +434,28 @@ func (c *Client) Check(ctx context.Context) error {
 	}
 	defer res.Body.Close()
 
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return &Error{Class: Retry, Status: res.StatusCode, Err: redact(err, c.token)}
+	}
+
+	if res.StatusCode == http.StatusOK {
+		if int64(len(raw)) > limit {
+			return &Error{Class: Permanent, Status: res.StatusCode, Err: fmt.Errorf("answer over %d bytes", limit)}
+		}
+
+		if err := json.Unmarshal(raw, out); err != nil {
+			return &Error{Class: Permanent, Status: res.StatusCode, Err: fmt.Errorf("unreadable answer: %w", err)}
+		}
+
+		return nil
+	}
 
 	var answer struct {
 		Error   string `json:"error"`
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(raw, &answer)
-
-	if res.StatusCode == http.StatusBadRequest && answer.Error == "bad_request" {
-		return nil
-	}
 
 	failure := &Error{Class: Classify(res.StatusCode), Status: res.StatusCode, Code: answer.Error, Message: answer.Message}
 	if failure.Class != Retry && failure.Class != Pause {
