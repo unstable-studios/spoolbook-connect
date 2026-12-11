@@ -120,6 +120,9 @@ describe('the module', () => {
 
     expect(Object.keys(stub.registered.pages)).toEqual(['spools']);
     expect(Object.keys(stub.registered.settings)).toEqual(['connection']);
+    expect(Object.keys(stub.registered.deviceSection)).toEqual(['tools']);
+    expect(Object.keys(stub.registered.cards)).toEqual(['grams']);
+    expect(Object.keys(stub.registered.deviceCard)).toEqual([]);
   });
 });
 

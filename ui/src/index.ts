@@ -2,6 +2,7 @@
 // exports, handing it the one object a module receives.
 import { defineModule } from '@prusa/connect-ui/slots';
 
+import GramsCard from './cards/grams-card.svelte';
 import ConnectionPane from './connection/connection-pane.svelte';
 import PrinterSection from './printer/printer-section.svelte';
 import { holdHost } from './host';
@@ -16,6 +17,7 @@ export default defineModule((host) => {
   host.register.page('spools', SpoolsPage);
   host.register.settings('connection', ConnectionPane);
   host.register.deviceSection('tools', PrinterSection);
+  host.register.card('grams', GramsCard);
 
   // The settings form's labels, in place of the ones made from the keys.
   host.describeSetting?.('spoolbook_url', {

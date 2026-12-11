@@ -135,5 +135,17 @@
   "spoolbook.printer.noTools": "No tools reported",
   "spoolbook.printer.loading": "Loading tools",
   "spoolbook.printer.unread.title": "Couldn't read the tools",
-  "spoolbook.printer.unread.body": "Check that Materials is running, then try again."
+  "spoolbook.printer.unread.body": "Check that Materials is running, then try again.",
+  "spoolbook.cards.grams.heading": "Filament left",
+  "spoolbook.cards.grams.total": "{grams} g total",
+  "spoolbook.cards.grams.spools": "{count, plural, one {# spool} other {# spools}}",
+  "spoolbook.cards.grams.open": "Open spools",
+  "spoolbook.cards.grams.notSetUp": "Pair with spoolbook on the Connection tab.",
+  "spoolbook.cards.grams.unread": "Couldn't read spoolbook",
+  "spoolbook.cards.grams.loading": "Loading spoolbook",
+  "spoolbook.cards.grams.empty": "No spools yet",
+  "spoolbook.cards.grams.usedUp": "Every spool used up",
+  "spoolbook.cards.grams.noWeight": "No weight",
+  "spoolbook.cards.grams.unnamed": "No material",
+  "spoolbook.cards.grams.stale": "spoolbook isn't answering. Grams are from its last answer."
 }
