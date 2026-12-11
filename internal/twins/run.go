@@ -1,0 +1,456 @@
+package twins
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
+)
+
+// Draft is a Materials spool to add: one spool of a material.
+type Draft struct {
+	Material  string
+	Package   string
+	Remaining float64
+	Notes     string
+}
+
+// Patch changes a Materials spool; nil fields stay as they are.
+type Patch struct {
+	Archived   *bool
+	Reason     *string
+	ReasonNote *string
+	LocationID *int64
+	Remaining  *float64
+}
+
+// Materials is what twinning reads and writes in Materials, as this module.
+type Materials interface {
+	// Stock returns every spool, archived ones with them.
+	Stock(ctx context.Context) ([]MSpool, error)
+	// Add adds one spool and answers its id.
+	Add(ctx context.Context, d Draft) (int64, error)
+	Patch(ctx context.Context, id int64, p Patch) error
+	// Custom makes a custom material and answers its uuid.
+	Custom(ctx context.Context, c Custom) (string, error)
+	// Merge folds the spool id into the printer spool into.
+	Merge(ctx context.Context, id, into int64) error
+}
+
+// Marker starts the notes of a Materials spool this module made, so a create
+// whose answer was lost is found instead of made twice.
+const Marker = "spoolbook: "
+
+// MarkerOf is the notes line naming a spoolbook spool.
+func MarkerOf(path string) string { return Marker + path }
+
+// Store keys.
+const (
+	stateKey      = "twins/state"
+	pendingPrefix = "twins/pending/"
+	customPrefix  = "twins/custom/"
+)
+
+// State is whether the first plan was applied or put off. Until it is,
+// nothing is created in the background.
+type State struct {
+	// Started is when twins began to be made automatically; zero before.
+	Started time.Time `json:"started,omitzero"`
+	// Dismissed is set when the person chose Not now on the review.
+	Dismissed bool `json:"dismissed,omitempty"`
+	// Picks are the review's decisions, kept for the background runs.
+	Picks Picks `json:"picks,omitzero"`
+}
+
+// pending is a create sent or about to be sent.
+type pending struct {
+	Since time.Time `json:"since"`
+}
+
+// Runner makes a plan's actions.
+type Runner struct {
+	KV        bridgekit.KV
+	Links     *bridgekit.Links
+	Materials Materials
+	// Relinked runs after a link is made, as the link routes do.
+	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
+	// GTIN answers a catalogue package's GTIN, read through Materials'
+	// catalogue; nil skips that rung.
+	GTIN func(ctx context.Context, material, pkg string) string
+	Log  *slog.Logger
+	Now  func() time.Time
+
+	// mu keeps two runs (the poll and Apply) from making one twin twice.
+	mu sync.Mutex
+}
+
+func (r *Runner) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+
+	return r.Now()
+}
+
+func (r *Runner) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.Default()
+	}
+
+	return r.Log
+}
+
+// State reads whether twins are made in the background.
+func (r *Runner) State(ctx context.Context) (State, error) {
+	var s State
+
+	err := bridgekit.GetJSON(ctx, r.KV, stateKey, &s)
+	if errors.Is(err, bridgekit.ErrNotFound) {
+		return State{}, nil
+	}
+
+	return s, err
+}
+
+// SetState keeps it.
+func (r *Runner) SetState(ctx context.Context, s State) error {
+	return bridgekit.PutJSON(ctx, r.KV, stateKey, s)
+}
+
+// ErrNoMaterial is Materials refusing a spool's material as unknown: a
+// custom material deleted since it was made.
+var ErrNoMaterial = errors.New("twins: no such material")
+
+// ErrUnsupported is an action this runner doesn't make.
+var ErrUnsupported = errors.New("twins: action not supported")
+
+// Do makes one action. A Materials stock read beforehand is passed in so a
+// run reads it once; nil reads it when needed.
+func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
+	switch a.Kind {
+	case Link:
+		return r.link(ctx, a.Materials, a.Spoolbook)
+	case AddToMaterials:
+		return r.addToMaterials(ctx, a, stock)
+	default:
+		return fmt.Errorf("%w: %s", ErrUnsupported, a.Kind)
+	}
+}
+
+func parsePath(path string) (spoolbook.Spool, error) {
+	parts := strings.Split(path, "/")
+	if len(parts) != 3 {
+		return spoolbook.Spool{}, fmt.Errorf("%q is not a spoolbook spool", path)
+	}
+
+	s := spoolbook.Spool{Brand: parts[0], Filament: parts[1], Spool: parts[2]}
+
+	return s, s.Validate()
+}
+
+func (r *Runner) link(ctx context.Context, id int64, path string) error {
+	s, err := parsePath(path)
+	if err != nil {
+		return err
+	}
+
+	var before *bridgekit.Link
+	if l, err := r.Links.Get(ctx, id); err == nil {
+		before = &l
+	}
+
+	if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: id, Spool: s}); err != nil {
+		return fmt.Errorf("link %d to %s: %w", id, path, err)
+	}
+
+	if r.Relinked != nil {
+		if err := r.Relinked(ctx, id, before); err != nil {
+			r.log().Warn("could not move the spool's printer mark in spoolbook", "spool", id, "error", err)
+		}
+	}
+
+	return nil
+}
+
+// addToMaterials makes the Materials twin of a spoolbook spool. The create is
+// marked pending before it is sent; a pending one is looked for in the stock
+// by its notes marker before it is sent again.
+func (r *Runner) addToMaterials(ctx context.Context, a Action, stock []MSpool) error {
+	if _, err := parsePath(a.Spoolbook); err != nil {
+		return err
+	}
+
+	key := pendingPrefix + "m/" + a.Spoolbook
+
+	var p pending
+
+	switch err := bridgekit.GetJSON(ctx, r.KV, key, &p); {
+	case err == nil:
+		if stock == nil {
+			var err error
+			if stock, err = r.Materials.Stock(ctx); err != nil {
+				return err
+			}
+		}
+
+		if id, ok := marked(stock, a.Spoolbook); ok {
+			return r.finish(ctx, key, id, a.Spoolbook)
+		}
+	case !errors.Is(err, bridgekit.ErrNotFound):
+		return err
+	}
+
+	material := a.Material
+	if material == "" {
+		if a.Custom == nil {
+			return fmt.Errorf("no material for %s", a.Spoolbook)
+		}
+
+		var err error
+		if material, err = r.custom(ctx, *a.Custom); err != nil {
+			return err
+		}
+	}
+
+	if err := bridgekit.PutJSON(ctx, r.KV, key, pending{Since: r.now()}); err != nil {
+		return err
+	}
+
+	draft := Draft{Material: material, Package: a.Package, Remaining: a.Remaining, Notes: MarkerOf(a.Spoolbook)}
+
+	id, err := r.Materials.Add(ctx, draft)
+	if errors.Is(err, ErrNoMaterial) && a.Material == "" {
+		// the custom material was deleted in Materials: make it again, once
+		if err := r.KV.Delete(ctx, customPrefix+a.Custom.Key); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+			return err
+		}
+
+		if draft.Material, err = r.custom(ctx, *a.Custom); err != nil {
+			return err
+		}
+
+		id, err = r.Materials.Add(ctx, draft)
+	}
+
+	if err != nil {
+		return fmt.Errorf("add the Materials twin of %s: %w", a.Spoolbook, err)
+	}
+
+	return r.finish(ctx, key, id, a.Spoolbook)
+}
+
+func (r *Runner) finish(ctx context.Context, key string, id int64, path string) error {
+	if err := r.link(ctx, id, path); err != nil {
+		return err
+	}
+
+	if err := r.KV.Delete(ctx, key); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+		return err
+	}
+
+	return nil
+}
+
+// marked finds the spool whose notes start with path's marker.
+func marked(stock []MSpool, path string) (int64, bool) {
+	want := MarkerOf(path)
+
+	for _, s := range stock {
+		first, _, _ := strings.Cut(s.Notes, "\n")
+		if strings.TrimSpace(first) == want {
+			return s.ID, true
+		}
+	}
+
+	return 0, false
+}
+
+// custom finds or makes the custom material of one spoolbook color.
+func (r *Runner) custom(ctx context.Context, c Custom) (string, error) {
+	key := customPrefix + c.Key
+
+	var held struct {
+		UUID string `json:"uuid"`
+	}
+
+	err := bridgekit.GetJSON(ctx, r.KV, key, &held)
+	if err == nil && held.UUID != "" {
+		return held.UUID, nil
+	}
+
+	if err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+		return "", err
+	}
+
+	uuid, err := r.Materials.Custom(ctx, c)
+	if err != nil {
+		return "", fmt.Errorf("make the custom material %s: %w", c.Key, err)
+	}
+
+	held.UUID = uuid
+
+	return uuid, bridgekit.PutJSON(ctx, r.KV, key, held)
+}
+
+// Failure is an action that didn't happen, and why.
+type Failure struct {
+	Action Action `json:"action"`
+	Reason string `json:"reason"`
+}
+
+// Report is what a run did.
+type Report struct {
+	Done   int       `json:"done"`
+	Failed []Failure `json:"failed,omitempty"`
+	// Waiting counts the spools that wait on a person.
+	Waiting int `json:"waiting"`
+	// Lost counts the spoolbook spools whose Materials twin was deleted.
+	Lost int `json:"lost"`
+}
+
+// Follow rewrites links to spoolbook spools a merge or rename moved, so a
+// moved spool never looks untwinned.
+func (r *Runner) Follow(ctx context.Context, moved []spoolbook.Move) error {
+	if len(moved) == 0 {
+		return nil
+	}
+
+	to := map[string]string{}
+	for _, m := range moved {
+		to[m.From] = m.To
+	}
+
+	links, err := r.Links.List(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, l := range links {
+		dest, ok := to[l.Spool.String()]
+		if !ok {
+			continue
+		}
+
+		s, err := parsePath(dest)
+		if err != nil {
+			r.log().Warn("spoolbook moved a spool somewhere that isn't a spool path", "from", l.Spool.String(), "to", dest)
+			continue
+		}
+
+		l.Spool = s
+		if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: l.OutsideSpool, Spool: s}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Input reads what a plan is made from: the stock, the links and the picks.
+func (r *Runner) Input(ctx context.Context, lib spoolbook.Library) (Input, error) {
+	if err := r.Follow(ctx, lib.Moved); err != nil {
+		return Input{}, err
+	}
+
+	stock, err := r.Materials.Stock(ctx)
+	if err != nil {
+		return Input{}, err
+	}
+
+	links, err := r.Links.List(ctx)
+	if err != nil {
+		return Input{}, err
+	}
+
+	state, err := r.State(ctx)
+	if err != nil {
+		return Input{}, err
+	}
+
+	in := Input{Materials: stock, Library: lib, Links: map[int64]string{}, Picks: state.Picks}
+	if r.GTIN != nil {
+		materialOf, known := map[string]string{}, map[string]string{}
+		for _, s := range stock {
+			if s.PackageUUID != "" {
+				materialOf[s.PackageUUID] = s.MaterialUUID
+			}
+		}
+
+		in.GTIN = func(pkg string) string {
+			code, ok := known[pkg]
+			if !ok {
+				code = r.GTIN(ctx, materialOf[pkg], pkg)
+				known[pkg] = code
+			}
+
+			return code
+		}
+	}
+
+	for _, l := range links {
+		in.Links[l.OutsideSpool] = l.Spool.String()
+	}
+
+	return in, nil
+}
+
+// Sync makes every twin the plan holds, once the first plan was applied or
+// put off; before that it does nothing. Undecided spools are counted.
+func (r *Runner) Sync(ctx context.Context, lib spoolbook.Library) (Report, error) {
+	state, err := r.State(ctx)
+	if err != nil || state.Started.IsZero() {
+		return Report{}, err
+	}
+
+	in, err := r.Input(ctx, lib)
+	if err != nil {
+		return Report{}, err
+	}
+
+	return r.Run(ctx, Build(in), in.Materials, nil), nil
+}
+
+// Run makes a plan's actions, each on its own: one failing doesn't stop the
+// rest. progress, when set, hears after each action.
+func (r *Runner) Run(ctx context.Context, plan Plan, stock []MSpool, progress func(Report)) Report {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	rep := Report{Lost: len(plan.Lost)}
+
+	for _, g := range plan.Groups {
+		for _, a := range g.Actions {
+			if ctx.Err() != nil {
+				return rep
+			}
+
+			if a.Kind == Undecided {
+				rep.Waiting++
+				continue
+			}
+
+			if err := r.Do(ctx, a, stock); err != nil {
+				if errors.Is(err, ErrUnsupported) {
+					continue
+				}
+
+				rep.Failed = append(rep.Failed, Failure{Action: a, Reason: err.Error()})
+				r.log().Warn("could not make a twin", "kind", a.Kind, "materials", a.Materials, "spoolbook", a.Spoolbook, "error", err)
+			} else {
+				rep.Done++
+			}
+
+			if progress != nil {
+				progress(rep)
+			}
+		}
+	}
+
+	return rep
+}

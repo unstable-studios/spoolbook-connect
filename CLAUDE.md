@@ -30,6 +30,13 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
 - `internal/match`: which spoolbook color a Materials spool is (tag, OPT
   material, OPT package, GTIN, then brand, type and one near color), and
   which spool is its twin (closest amount left). Never guesses; no SDK imports.
+- `internal/twins`: the plan (every spool on one side gets a twin on the
+  other, grouped by color) and the runner that makes it, through the
+  `Materials` adapter (`internal/connect/materials_write.go`: Materials'
+  writes aren't its public contract, so they all go through there). Nothing is
+  made in the background until the first plan is applied or put off. A
+  Materials create carries `spoolbook: <path>` as its first notes line, so a
+  lost answer is found, not made twice. No SDK imports.
 - `internal/setup`: the settings to a client, or a sentence saying what to
   fix; and the token check with spoolbook. No SDK imports.
 - `pkg/bridgekit`: the parts any bridge shares: store interface (`KV`,

@@ -31,6 +31,7 @@ import (
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
 	"github.com/unstable-studios/spoolbook-connect/internal/connect"
 	"github.com/unstable-studios/spoolbook-connect/internal/setup"
+	"github.com/unstable-studios/spoolbook-connect/internal/twins"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
@@ -108,9 +109,21 @@ func run() error {
 		}
 	}
 
+	nudge := make(chan struct{}, 1)
+	poke := func() {
+		select {
+		case nudge <- struct{}{}:
+		default:
+		}
+	}
+
 	routes := &connect.Routes{
 		Links: b.Links, Outbox: b.Outbox, Jobs: b.Jobs, Relinked: b.Relinked, Log: log, KV: kv,
-		Spools: spoolsFor{materials},
+		Spools: spoolsFor{materials}, Opened: poke,
+	}
+
+	runner := &twins.Runner{
+		KV: kv, Links: b.Links, Materials: materials, Relinked: b.Relinked, GTIN: materials.GTIN, Log: log,
 	}
 
 	var once sync.Once
@@ -156,6 +169,7 @@ func run() error {
 				go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
 				go deliver(ctx, b.Outbox, client, settings, wake, log)
 				go settles(ctx, b)
+				go twin(ctx, runner, routes, nudge, log)
 			})
 		})
 
@@ -165,6 +179,37 @@ func run() error {
 	serves[routesapi.MethodServe] = routesapi.Serve(routes.Handler())
 
 	return conn.Serve(ctx)
+}
+
+// TwinEvery is how often the library is read for spools to twin, besides
+// whenever the Spools page opens.
+const TwinEvery = 5 * time.Minute
+
+// twin makes the twins the plan holds, every TwinEvery and when nudged. It
+// does nothing until the first plan is applied or put off (twins.Runner.Sync).
+// A stale library (spoolbook down) waits for the next turn: twins are planned
+// from what spoolbook has now, never from an old read.
+func twin(ctx context.Context, runner *twins.Runner, routes *connect.Routes, nudge <-chan struct{}, log *slog.Logger) {
+	tick := time.NewTicker(TwinEvery)
+	defer tick.Stop()
+
+	for {
+		lib, stale, err := routes.Library(ctx)
+		if err == nil && !stale {
+			if rep, err := runner.Sync(ctx, *lib); err != nil {
+				log.Warn("could not make twins", "error", err)
+			} else if rep.Done > 0 || len(rep.Failed) > 0 {
+				log.Info("made twins", "done", rep.Done, "failed", len(rep.Failed), "waiting", rep.Waiting)
+			}
+		}
+
+		select {
+		case <-tick.C:
+		case <-nudge:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // begin converts the records an older version stored, then runs start: the

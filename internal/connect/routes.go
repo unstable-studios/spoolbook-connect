@@ -43,6 +43,9 @@ type Routes struct {
 	// default when nil.
 	Log    *slog.Logger
 	Spools SpoolLister
+	// Opened runs when the Spools page read the library: a nudge to make
+	// twins now. Optional; it must not block.
+	Opened func()
 	// KV keeps the key the page's form tokens are made with.
 	KV bridgekit.KV
 

@@ -259,5 +259,16 @@ func (rt *Routes) library(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from spoolbook. Try again in a minute.")
 	default:
 		answer(w, http.StatusOK, LibraryAnswer{Revision: lib.Revision, Rows: LibraryRows(*lib), Stale: stale})
+
+		// the page opening is a reason to make twins now, not in 5 minutes
+		if rt.Opened != nil && !stale {
+			rt.Opened()
+		}
 	}
+}
+
+// Library reads the library through the same cache as the Spools page.
+// Stale is set when spoolbook couldn't answer and an older read stands in.
+func (rt *Routes) Library(ctx context.Context) (*spoolbook.Library, bool, error) {
+	return rt.readLibrary(ctx)
 }

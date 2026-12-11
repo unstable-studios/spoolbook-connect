@@ -389,6 +389,33 @@ type Move struct {
 	To   string `json:"to"`
 }
 
+// CreateTarget says where a created spool goes: an existing color, a color
+// found or made from an OpenPrintTag material, or one made from fields.
+// Exactly one of Color, OPT and Fields is set.
+type CreateTarget struct {
+	// Color is the filament, "<brand>/<slug>", with Variant its color.
+	Color   string `json:"color,omitempty"`
+	Variant string `json:"variant,omitempty"`
+	Size    string `json:"size,omitempty"`
+	// OPT is an OpenPrintTag material UUID, Package its package's.
+	OPT     string        `json:"opt,omitempty"`
+	Package string        `json:"package,omitempty"`
+	Fields  *CreateFields `json:"fields,omitempty"`
+}
+
+// CreateFields describe a filament and color spoolbook doesn't have.
+type CreateFields struct {
+	Brand       string   `json:"brand"`
+	Name        string   `json:"name"`
+	Material    string   `json:"material"`
+	Color       string   `json:"color"`
+	Hex         string   `json:"hex,omitempty"`
+	Density     *float64 `json:"density,omitempty"`
+	Diameter    *float64 `json:"diameter,omitempty"`
+	NetWeight   *float64 `json:"net_weight,omitempty"`
+	EmptyWeight *float64 `json:"empty_weight,omitempty"`
+}
+
 // MaxLibraryBytes bounds a library answer.
 const MaxLibraryBytes = 8 << 20
 
