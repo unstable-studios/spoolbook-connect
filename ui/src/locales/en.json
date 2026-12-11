@@ -69,9 +69,9 @@
   "spoolbook.spools.review": "Review sync",
 
   "spoolbook.review.title": "First sync",
-  "spoolbook.review.body": "Every spool gets a twin: in Materials for each spoolbook spool, in spoolbook for each Materials spool. Nothing changes until Apply.",
+  "spoolbook.review.body": "Nothing changes until Apply.",
   "spoolbook.review.linked": "{count, plural, one {# spool already linked} other {# spools already linked}}",
-  "spoolbook.review.lost": "{count, plural, one {# spoolbook spool lost its Materials twin} other {# spoolbook spools lost their Materials twin}}. Links stay until unlinked.",
+  "spoolbook.review.lost": "{count, plural, one {# spoolbook spool lost its Materials twin. Link it by hand on this page.} other {# spoolbook spools lost their Materials twin. Link them by hand on this page.}}",
   "spoolbook.review.nothing": "Every spool has a twin.",
   "spoolbook.review.sides": "spoolbook {spoolbook} · Materials {materials}",
   "spoolbook.review.kind.link": "Link {count}",
@@ -101,10 +101,13 @@
   "spoolbook.review.skipped": "{count, plural, one {# spool skipped} other {# spools skipped}}",
   "spoolbook.review.unskip": "Include all",
   "spoolbook.review.apply": "{count, plural, one {Apply # change} other {Apply # changes}}",
-  "spoolbook.review.notNow": "Not now",
+  "spoolbook.review.later": "Review later",
   "spoolbook.review.applying": "Applying {done} of {total}",
   "spoolbook.review.applied": "Sync applied",
+  "spoolbook.review.notApplied": "Couldn't apply sync",
+  "spoolbook.review.back": "Back to review",
+  "spoolbook.review.start": "Start sync",
+  "spoolbook.review.unweighed": "{count, plural, one {# spoolbook spool has no weight. Weigh it in spoolbook to add it to Materials.} other {# spoolbook spools have no weight. Weigh them in spoolbook to add them to Materials.}}",
   "spoolbook.review.appliedDone": "{count, plural, one {# change made} other {# changes made}}",
-  "spoolbook.review.appliedFailed": "{count, plural, one {# change failed. It's retried automatically.} other {# changes failed. They're retried automatically.}}",
-  "spoolbook.review.showSpools": "Show spools"
+  "spoolbook.review.appliedFailed": "{count, plural, one {# change failed. It's retried automatically.} other {# changes failed. They're retried automatically.}}"
 }

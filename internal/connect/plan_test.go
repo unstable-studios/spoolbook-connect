@@ -37,7 +37,7 @@ func planRoutes(t *testing.T) (*Routes, http.Handler, string) {
 	rt.SetLibrary(&fakeLibrary{lib: spoolbook.Library{Revision: 3, Filaments: []spoolbook.LibraryFilament{{
 		ID: "prusament/pla", Brand: "Prusament", Name: "PLA", Material: "PLA",
 		Colors: []spoolbook.LibraryColor{{ID: "galaxy-black", Name: "Galaxy Black", Swatch: []string{"#1b1b1f"}}},
-		Spools: []spoolbook.LibrarySpool{{ID: "a", Color: "galaxy-black", Remaining: grams(320)}, {ID: "b", Color: "galaxy-black"}},
+		Spools: []spoolbook.LibrarySpool{{ID: "a", Color: "galaxy-black", Remaining: grams(320)}, {ID: "b", Color: "galaxy-black", Remaining: grams(1000)}},
 	}}}})
 
 	var tok struct{ Token string }
@@ -114,7 +114,7 @@ func TestPicksDismissAndApply(t *testing.T) {
 	}
 
 	if s, _ := rt.Twins.State(context.Background()); !s.Dismissed || !s.Started.IsZero() {
-		t.Fatalf("Not now started twins: %+v", s)
+		t.Fatalf("Review later started twins: %+v", s)
 	}
 
 	if w := do(h, http.MethodPost, "/plan/apply"+q, j, "{}"); w.Code != http.StatusAccepted {

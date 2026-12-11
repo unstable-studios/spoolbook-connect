@@ -79,12 +79,12 @@ const (
 )
 
 // State is whether the first plan was applied. Until it is, nothing is
-// created in the background: putting the review off (Not now) only hides it.
+// created in the background: putting the review off (Review later) only hides it.
 type State struct {
 	// Started is when the first plan was applied and twins began to be made
 	// automatically; zero before.
 	Started time.Time `json:"started,omitzero"`
-	// Dismissed is set when the person chose Not now on the review.
+	// Dismissed is set when the person chose Review later on the review.
 	Dismissed bool `json:"dismissed,omitempty"`
 	// Picks are the review's decisions, kept for the background runs.
 	Picks Picks `json:"picks,omitzero"`
@@ -113,8 +113,12 @@ type Runner struct {
 
 	// mu keeps two runs (the poll and Apply) from making one twin twice.
 	mu sync.Mutex
-	// jobMu holds Begin's read-then-write.
-	jobMu sync.Mutex
+	// jobMu holds Begin's read-then-write; applying is set while an Apply
+	// runs in this process.
+	jobMu    sync.Mutex
+	applying bool
+	// stateMu holds UpdateState's read-then-write.
+	stateMu sync.Mutex
 }
 
 func (r *Runner) now() time.Time {
@@ -148,6 +152,22 @@ func (r *Runner) State(ctx context.Context) (State, error) {
 // SetState keeps it.
 func (r *Runner) SetState(ctx context.Context, s State) error {
 	return bridgekit.PutJSON(ctx, r.KV, stateKey, s)
+}
+
+// UpdateState reads, changes and keeps the state under one lock, so picks,
+// Review later and Apply don't write over each other.
+func (r *Runner) UpdateState(ctx context.Context, change func(*State)) (State, error) {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+
+	s, err := r.State(ctx)
+	if err != nil {
+		return State{}, err
+	}
+
+	change(&s)
+
+	return s, r.SetState(ctx, s)
 }
 
 // ErrNoMaterial is Materials refusing a spool's material as unknown: a

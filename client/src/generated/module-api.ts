@@ -360,6 +360,8 @@ export interface components {
             lost?: string[];
             /** @description Materials spools whose spoolbook twin is no longer in the library. */
             gone?: number[];
+            /** @description spoolbook spools with no weight to start a Materials twin from. */
+            unweighed?: string[];
         };
         Picks: {
             /** @description materials/<material uuid> to a color key. */
@@ -392,6 +394,8 @@ export interface components {
             ended?: string;
             total: number;
             report: components["schemas"]["Report"];
+            /** @description Set when the plan couldn't be made: nothing was applied. */
+            error?: string;
         };
         PlanColor: {
             key: string;

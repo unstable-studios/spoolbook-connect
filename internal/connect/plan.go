@@ -123,6 +123,11 @@ func (rt *Routes) plan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Routes) putPicks(w http.ResponseWriter, r *http.Request) {
+	if rt.Twins == nil {
+		refuse(w, http.StatusServiceUnavailable, "starting", "Starting. Try again in a moment.")
+		return
+	}
+
 	var picks twins.Picks
 
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPicks+1))
@@ -131,13 +136,7 @@ func (rt *Routes) putPicks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state, err := rt.Twins.State(r.Context())
-	if err == nil {
-		state.Picks = picks
-		err = rt.Twins.SetState(r.Context(), state)
-	}
-
-	if err != nil {
+	if _, err := rt.Twins.UpdateState(r.Context(), func(s *twins.State) { s.Picks = picks }); err != nil {
 		refuse(w, http.StatusBadGateway, "store", "Can't keep the picks. Try again.")
 		return
 	}
@@ -146,20 +145,31 @@ func (rt *Routes) putPicks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *Routes) apply(w http.ResponseWriter, r *http.Request) {
-	// the same checks as the plan the person saw: set up, a fresh library
-	if _, ok := rt.planNow(w, r); !ok {
+	if rt.Twins == nil {
+		refuse(w, http.StatusServiceUnavailable, "starting", "Starting. Try again in a moment.")
 		return
 	}
 
+	if why := rt.Setup(); why != "" && why != setup.Unreachable {
+		refuse(w, http.StatusConflict, "not-set-up", why)
+		return
+	}
+
+	// a plan applied from an old read could add twins spoolbook already has
 	lib, stale, err := rt.readLibrary(r.Context())
-	if err != nil || stale {
+
+	switch {
+	case err == errNotSetUp:
+		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
+		return
+	case err != nil || stale:
 		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from spoolbook. Try again in a minute.")
 		return
 	}
 
 	switch err := rt.Twins.Begin(r.Context(), false); {
 	case errors.Is(err, twins.ErrJobRunning):
-		refuse(w, http.StatusConflict, "running", "The plan is already being applied.")
+		refuse(w, http.StatusConflict, "running", "The plan is already being applied. Wait for it to finish.")
 		return
 	case err != nil:
 		refuse(w, http.StatusBadGateway, "store", "Can't start applying the plan. Try again.")
@@ -167,22 +177,20 @@ func (rt *Routes) apply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	go func() {
-		if err := rt.Twins.Apply(rt.background(), *lib); err != nil {
-			rt.log().Warn("could not apply the plan", "error", err)
-		}
+		// Apply ends the job with its error itself
+		_ = rt.Twins.Apply(rt.background(), *lib)
 	}()
 
 	rt.answerJob(w, r, http.StatusAccepted)
 }
 
 func (rt *Routes) dismiss(w http.ResponseWriter, r *http.Request) {
-	state, err := rt.Twins.State(r.Context())
-	if err == nil {
-		state.Dismissed = true
-		err = rt.Twins.SetState(r.Context(), state)
+	if rt.Twins == nil {
+		refuse(w, http.StatusServiceUnavailable, "starting", "Starting. Try again in a moment.")
+		return
 	}
 
-	if err != nil {
+	if _, err := rt.Twins.UpdateState(r.Context(), func(s *twins.State) { s.Dismissed = true }); err != nil {
 		refuse(w, http.StatusBadGateway, "store", "Can't put the plan off. Try again.")
 		return
 	}

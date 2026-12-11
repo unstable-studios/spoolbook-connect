@@ -17,7 +17,7 @@ job, pairing, and the review state of the Spools page (a stack in this repo).
 - Prusa Connect Local `v0.1.0-beta.3`; Materials' writes are not its public contract, so every
   write goes through one adapter (`internal/connect/materials.go`) and is covered by the e2e run.
 - Never log or return the token (or a pairing `device_code`) in an error or an answer.
-- No bulk write before the person has applied the first plan (Not now only hides the review,
+- No bulk write before the person has applied the first plan (Review later only hides the review,
   as the design's section 6 has it); after that, twins are
   automatic and anything unmatched is counted on the Spools page, never guessed or dropped.
 - No loop: a linked spool is never a candidate for a new twin; a create is stored as pending,

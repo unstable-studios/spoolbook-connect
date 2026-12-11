@@ -298,7 +298,7 @@ describe('the first sync review', () => {
     expect(apply?.url).toContain('token=1.abc');
   });
 
-  it('puts the review off with Not now and offers it again', async () => {
+  it('puts the review off with Review later and offers it again', async () => {
     const stub = started([
       { status: 200, body: SPOOLS },
       { status: 200, body: LIBRARY },
@@ -306,11 +306,12 @@ describe('the first sync review', () => {
       { status: 200, body: { token: '1.abc' } },
       { status: 204, body: null },
       { status: 200, body: SPOOLS },
+      { status: 200, body: LIBRARY },
       { status: 200, body: { ...PLAN, dismissed: true } },
     ]);
     await opened(stub);
 
-    await page.getByRole('button', { name: 'Not now' }).click();
+    await page.getByRole('button', { name: 'Review later' }).click();
 
     await expect.element(page.getByText('#7')).toBeInTheDocument();
     await expect

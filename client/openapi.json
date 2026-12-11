@@ -374,6 +374,13 @@
               "type": "integer"
             },
             "description": "Materials spools whose spoolbook twin is no longer in the library."
+          },
+          "unweighed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "spoolbook spools with no weight to start a Materials twin from."
           }
         }
       },
@@ -472,6 +479,10 @@
           },
           "report": {
             "$ref": "#/components/schemas/Report"
+          },
+          "error": {
+            "type": "string",
+            "description": "Set when the plan couldn't be made: nothing was applied."
           }
         }
       },

@@ -175,7 +175,7 @@ or later, Node 22 and pnpm 11).
    the module makes (one per color, kept by the module). A Materials spool
    goes into spoolbook in its matched color, or a new color from its
    OpenPrintTag material. One no rule places waits for you to pick its
-   color or add it as a new one. Skip leaves a spool out. **Not now** hides
+   color or add it as a new one. Skip leaves a spool out. **Review later** hides
    the review and makes nothing; **Review sync** brings it back. Apply runs
    in the background with progress, survives a restart, and lists anything
    that failed (retried on the next sync).

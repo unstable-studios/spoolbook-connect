@@ -120,7 +120,7 @@
 
   const closeReview = async () => {
     reviewing = false;
-    await Promise.all([readSpools(), readPlan()]);
+    await Promise.all([readSpools(), readLibrary(), readPlan()]);
   };
 
   const retry = async (what: 'spools' | 'library') => {

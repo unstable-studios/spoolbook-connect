@@ -54,6 +54,13 @@
   let open = $state<readonly string[]>([]);
   let saving = $state(false);
   let applying = $state(false);
+  let leaving = $state(false);
+  /** The picks as made here: a quick second pick builds on the first. */
+  let picks = $state(first.picks);
+  /** Saves run one after another, each with every pick so far. */
+  let queue: Promise<void> = Promise.resolve();
+  let progress = $state<HTMLElement | undefined>(undefined);
+  let result = $state<HTMLElement | undefined>(undefined);
   let failed = $state<string | undefined>(undefined);
   /** Apply was pressed here, or a running one was found: its report shows. */
   let applied = $state(first.job?.state === 'running');
@@ -144,45 +151,50 @@
     })),
   );
 
-  const save = async (next: Picks) => {
+  const save = (next: Picks) => {
+    picks = next;
     saving = true;
     failed = undefined;
-    try {
-      plan = await routes.picks(next);
-    } catch (err) {
-      failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
-    } finally {
-      saving = false;
-    }
+    queue = queue.then(async () => {
+      try {
+        plan = await routes.picks(picks);
+      } catch (err) {
+        failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+        picks = plan.picks;
+      } finally {
+        saving = false;
+      }
+    });
+    return queue;
   };
 
   const pickColor = (g: PlanGroup, key: string | undefined) => {
     const colors = Object.fromEntries(
-      Object.entries(plan.picks.colors ?? {}).filter(([k]) => k !== g.key),
+      Object.entries(picks.colors ?? {}).filter(([k]) => k !== g.key),
     );
     if (key !== undefined) colors[g.key] = key;
 
-    void save({ ...plan.picks, colors });
+    void save({ ...picks, colors });
   };
 
   /** Every undecided spool of a group goes to spoolbook as a new color. */
   const addGroupToSpoolbook = (g: PlanGroup) => {
-    const twins = { ...(plan.picks.twins ?? {}) };
+    const twins = { ...(picks.twins ?? {}) };
     for (const a of g.actions)
       if (a.kind === 'undecided' && a.materials !== undefined)
         twins[String(a.materials)] = '';
 
-    void save({ ...plan.picks, twins });
+    void save({ ...picks, twins });
   };
 
   const skip = (a: PlanAction) => {
     const key = skipKey(a);
-    const all = plan.picks.skip ?? [];
+    const all = picks.skip ?? [];
 
-    void save({ ...plan.picks, skip: [...all, key] });
+    void save({ ...picks, skip: [...all, key] });
   };
 
-  const unskipAll = () => void save({ ...plan.picks, skip: [] });
+  const unskipAll = () => void save({ ...picks, skip: [] });
 
   const toggle = (key: string) => {
     open = open.includes(key) ? open.filter((k) => k !== key) : [...open, key];
@@ -219,49 +231,78 @@
     }
   };
 
-  const notNow = async () => {
+  const later = async () => {
+    leaving = true;
+    failed = undefined;
     try {
       await routes.dismiss();
       onClose();
     } catch (err) {
       failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+    } finally {
+      leaving = false;
     }
   };
+
+  // focus follows the job: to its progress, then to its result
+  $effect(() => {
+    (progress ?? result)?.focus();
+  });
 </script>
 
 {#if job?.state === 'running'}
-  <Card>
-    <CardContent class="flex items-center gap-3 py-6" aria-live="polite">
-      <Spinner />
-      <span>
-        {t('spoolbook.review.applying', {
-          done: job.report.done + (job.report.failed?.length ?? 0),
-          total: job.total,
-        })}
-      </span>
-    </CardContent>
-  </Card>
-{:else if job?.state === 'done' && applied}
-  <Alert variant={job.report.failed?.length ? 'warning' : 'success'}>
-    <AlertTitle>{t('spoolbook.review.applied')}</AlertTitle>
-    <AlertDescription>
-      <p>{t('spoolbook.review.appliedDone', { count: job.report.done })}</p>
-      {#if job.report.failed?.length}
-        <p>
-          {t('spoolbook.review.appliedFailed', {
-            count: job.report.failed.length,
+  <div bind:this={progress} tabindex="-1" role="status" class="outline-none">
+    <Card>
+      <CardContent class="flex items-center gap-3 py-6">
+        <Spinner />
+        <span>
+          {t('spoolbook.review.applying', {
+            done: job.report.done + (job.report.failed?.length ?? 0),
+            total: job.total,
           })}
-        </p>
-        <ul class="list-disc ps-5">
-          {#each job.report.failed as f, i (i)}
-            <li>{actionLine(f.action)}: {f.reason}</li>
-          {/each}
-        </ul>
-      {/if}
-    </AlertDescription>
-  </Alert>
+        </span>
+      </CardContent>
+    </Card>
+  </div>
+{:else if job?.state === 'done' && applied && job.error}
+  <div bind:this={result} tabindex="-1" role="status" class="outline-none">
+    <Alert variant="destructive">
+      <AlertTitle>{t('spoolbook.review.notApplied')}</AlertTitle>
+      <AlertDescription>{job.error}</AlertDescription>
+    </Alert>
+  </div>
   <div class="flex gap-2">
-    <Button onclick={onClose}>{t('spoolbook.review.showSpools')}</Button>
+    <Button onclick={() => (applied = false)}>
+      {t('spoolbook.review.back')}
+    </Button>
+  </div>
+{:else if job?.state === 'done' && applied}
+  <div bind:this={result} tabindex="-1" role="status" class="outline-none">
+    <Alert variant={job.report.failed?.length ? 'warning' : 'success'}>
+      <AlertTitle>
+        {job.report.done === 0 && (job.report.failed?.length ?? 0) > 0
+          ? t('spoolbook.review.notApplied')
+          : t('spoolbook.review.applied')}
+      </AlertTitle>
+      <AlertDescription>
+        <p>{t('spoolbook.review.appliedDone', { count: job.report.done })}</p>
+        {#if job.report.failed?.length}
+          <p>
+            {t('spoolbook.review.appliedFailed', {
+              count: job.report.failed.length,
+            })}
+          </p>
+          <ul class="list-disc ps-5">
+            {#each job.report.failed as f, i (i)}
+              <li>{actionLine(f.action)}: {f.reason}</li>
+            {/each}
+          </ul>
+        {/if}
+      </AlertDescription>
+    </Alert>
+  </div>
+  <div class="flex gap-2">
+    <Button onclick={onClose}>{t('spoolbook.review.show')}</Button>
   </div>
 {:else}
   <div class="flex flex-col gap-4">
@@ -278,6 +319,16 @@
     {#if failed}
       <Alert variant="destructive">
         <AlertDescription>{failed}</AlertDescription>
+      </Alert>
+    {/if}
+
+    {#if (plan.plan.unweighed?.length ?? 0) > 0}
+      <Alert variant="info">
+        <AlertDescription>
+          {t('spoolbook.review.unweighed', {
+            count: plan.plan.unweighed?.length ?? 0,
+          })}
+        </AlertDescription>
       </Alert>
     {/if}
 
@@ -342,7 +393,7 @@
                   class="w-full @md:max-w-md"
                   label={t('spoolbook.review.colorLabel', { name: g.name })}
                   placeholder={t('spoolbook.review.pickColor')}
-                  value={plan.picks.colors?.[g.key]}
+                  value={picks.colors?.[g.key]}
                   items={colorItems}
                   onPick={(key: string | undefined) => pickColor(g, key)}
                 />
@@ -382,9 +433,9 @@
       </CardContent>
     </Card>
 
-    {#if (plan.picks.skip?.length ?? 0) > 0}
+    {#if (picks.skip?.length ?? 0) > 0}
       <p class="text-sm text-muted-foreground">
-        {t('spoolbook.review.skipped', { count: plan.picks.skip?.length ?? 0 })}
+        {t('spoolbook.review.skipped', { count: picks.skip?.length ?? 0 })}
         <Button variant="link" disabled={saving} onclick={unskipAll}>
           {t('spoolbook.review.unskip')}
         </Button>
@@ -393,14 +444,21 @@
 
     <div class="flex flex-wrap gap-2">
       <Button
-        disabled={changes === 0 || saving}
+        disabled={saving || leaving}
         pending={applying}
         onclick={() => void apply()}
       >
-        {t('spoolbook.review.apply', { count: changes })}
+        {changes === 0
+          ? t('spoolbook.review.start')
+          : t('spoolbook.review.apply', { count: changes })}
       </Button>
-      <Button variant="secondary" onclick={() => void notNow()}>
-        {t('spoolbook.review.notNow')}
+      <Button
+        variant="secondary"
+        disabled={applying}
+        pending={leaving}
+        onclick={() => void later()}
+      >
+        {t('spoolbook.review.later')}
       </Button>
     </div>
   </div>
