@@ -150,7 +150,7 @@ export interface Operations {
   /**
    * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/library
    *
-   * The spoolbook library's spools
+   * The Spoolbook library's spools
    */
   readLibrary(
     request?: Record<string, never>,
@@ -160,7 +160,7 @@ export interface Operations {
   /**
    * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/pairing
    *
-   * Pairing with a spoolbook library
+   * Pairing with a Spoolbook library
    */
   readPairing(
     request?: Record<string, never>,

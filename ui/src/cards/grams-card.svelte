@@ -16,7 +16,7 @@
   const host = heldHost();
   const t = host.t;
   const routes = apiOn(host);
-  const SpoolIcon = moduleIcon('spool');
+  const BookIcon = moduleIcon('swatch-book');
 
   let rows = $state<LibraryRow[] | undefined>(undefined);
   let stale = $state(false);
@@ -68,7 +68,7 @@
         class="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         aria-label={t('spoolbook.cards.grams.open')}
       >
-        <SpoolIcon aria-hidden="true" class="size-4" />
+        <BookIcon aria-hidden="true" class="size-4" />
       </a>
     {/if}
   {/snippet}

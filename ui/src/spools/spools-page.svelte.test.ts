@@ -140,7 +140,7 @@ describe('the spools page', () => {
     await expect
       .element(
         page.getByRole('combobox', {
-          name: 'spoolbook spool for Materials spool #7',
+          name: 'Spoolbook spool for Materials spool #7',
         }),
       )
       .toBeInTheDocument();
@@ -176,7 +176,7 @@ describe('the spools page', () => {
     await expect
       .element(
         page.getByText(
-          'Enter the library token and library ID under Settings, Extensions, spoolbook, Settings.',
+          'Enter the library token and library ID under Settings, Extensions, Spoolbook, Settings.',
         ),
       )
       .toBeInTheDocument();
@@ -184,7 +184,7 @@ describe('the spools page', () => {
     await expect.element(page.getByRole('combobox')).not.toBeInTheDocument();
   });
 
-  it('keeps the table when spoolbook is down', async () => {
+  it('keeps the table when Spoolbook is down', async () => {
     const stub = started([
       { status: 200, body: SPOOLS },
       {
@@ -202,7 +202,7 @@ describe('the spools page', () => {
     await expect
       .element(
         page.getByText(
-          "Couldn't reach spoolbook. Check the address on the Settings tab.",
+          "Couldn't reach Spoolbook. Check the address on the Settings tab.",
         ),
       )
       .toBeInTheDocument();
@@ -221,7 +221,7 @@ describe('the spools page', () => {
       .toBeInTheDocument();
   });
 
-  it('offers no spoolbook spool a moved link now holds', async () => {
+  it('offers no Spoolbook spool a moved link now holds', async () => {
     const moved = {
       ...LIBRARY.rows[0],
       path: 'prusament/pla/s9',
@@ -243,7 +243,7 @@ describe('the spools page', () => {
       .not.toBeInTheDocument();
   });
 
-  it("says when the spools offered are from spoolbook's last answer", async () => {
+  it("says when the spools offered are from Spoolbook's last answer", async () => {
     const stub = started([
       { status: 200, body: SPOOLS },
       { status: 200, body: { ...LIBRARY, stale: true } },
@@ -253,7 +253,7 @@ describe('the spools page', () => {
     await expect
       .element(
         page.getByText(
-          "spoolbook isn't answering. The spools offered are from its last answer.",
+          "Spoolbook isn't answering. The spools offered are from its last answer.",
         ),
       )
       .toBeInTheDocument();
@@ -288,7 +288,7 @@ describe('the first sync review', () => {
     await expect.element(page.getByText('First sync')).toBeInTheDocument();
     await expect.element(page.getByText('Needs a color')).toBeInTheDocument();
     await expect
-      .element(page.getByRole('combobox', { name: 'spoolbook color for PETG' }))
+      .element(page.getByRole('combobox', { name: 'Spoolbook color for PETG' }))
       .toBeInTheDocument();
 
     await page.getByRole('button', { name: 'Apply 1 change' }).click();

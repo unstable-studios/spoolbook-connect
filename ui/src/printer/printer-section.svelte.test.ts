@@ -42,12 +42,12 @@ describe("the printer's section", () => {
     expect(stub.calls[0]?.authorization).toBeNull();
   });
 
-  it('shows the grams left and opens the spool in spoolbook', async () => {
+  it('shows the grams left and opens the spool in Spoolbook', async () => {
     await opened([{ status: 200, body: { tools: [LINKED] } }]);
 
     await expect.element(page.getByText('Extruder')).toBeInTheDocument();
     await expect.element(page.getByText('640 g left')).toBeInTheDocument();
-    const open = page.getByRole('link', { name: 'Open in spoolbook' });
+    const open = page.getByRole('link', { name: 'Open in Spoolbook' });
     await expect.element(open).toHaveAttribute('href', LINKED.page);
     await expect.element(open).toHaveAttribute('target', '_blank');
   });

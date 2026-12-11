@@ -212,7 +212,7 @@ func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
 		}
 
 		if r.Finish == nil {
-			return errors.New("not connected to spoolbook")
+			return errors.New("not connected to Spoolbook")
 		}
 
 		return r.Finish(ctx, s)
@@ -643,7 +643,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	sb := r.client()
 	if sb == nil {
 		for _, a := range actions {
-			fail(a, "not connected to spoolbook")
+			fail(a, "not connected to Spoolbook")
 		}
 
 		return rep
@@ -717,7 +717,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 
 		switch {
 		case !ok:
-			fail(a, "spoolbook didn't answer for this spool")
+			fail(a, "Spoolbook didn't answer for this spool")
 		case c.Error != nil:
 			fail(a, c.Error.Title)
 		default:

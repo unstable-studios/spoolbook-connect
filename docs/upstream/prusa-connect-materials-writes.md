@@ -10,12 +10,12 @@ module report a status condition
 
 ### What we're building
 
-spoolbook-connect is a Connect Local module that keeps a spoolbook library
+spoolbook-connect is a Connect Local module that keeps a Spoolbook library
 (a filament inventory) in step with Materials. From 0.4 it gives every spool
-a twin on the other side: it adds a Materials spool for each spoolbook spool,
+a twin on the other side: it adds a Materials spool for each Spoolbook spool,
 and when a printer reads an OpenPrintTag tag and Materials adds that spool,
 it folds the hand-made twin into the tagged one. It also archives a spool
-used up in spoolbook.
+used up in Spoolbook.
 
 ### 1. The writes it uses are not in Materials' contract
 
@@ -25,7 +25,7 @@ as itself:
 
 | route | what for |
 | --- | --- |
-| `POST /spools` | add the Materials twin of a spoolbook spool (quantity 1) |
+| `POST /spools` | add the Materials twin of a Spoolbook spool (quantity 1) |
 | `PATCH /spools/{id}` | archive a used-up spool (`archived`, `archive_reason: consumed`), move a location |
 | `POST /custom-materials` | a material for a spool whose color has no OpenPrintTag material |
 | `POST /spools/{id}/merge` | fold a hand-made spool into the one a printer's tag reported |
@@ -56,7 +56,7 @@ Two smaller questions on the same writes:
 
 ### 2. A module can't say it needs attention
 
-When the module isn't paired, or spoolbook refuses its token, the only place
+When the module isn't paired, or Spoolbook refuses its token, the only place
 that says so is the module's own Connection tab and `GET /status`. The
 Extensions page shows it as running and healthy.
 

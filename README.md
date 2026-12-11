@@ -1,15 +1,15 @@
 # spoolbook-connect
 
 A [Prusa Connect Local](https://github.com/prusa3d/prusa-connect) module
-that keeps [spoolbook](https://spoolbook.unstablestudios.com)'s spools in step
+that keeps [Spoolbook](https://spoolbook.unstablestudios.com)'s spools in step
 with Connect's Materials extension.
 
 Materials already knows which spool is on which tool and how much it has
 left, from the printer and the spool's NFC tag. This module passes that on to
-your spoolbook library:
+your Spoolbook library:
 
 - **Amount left.** When a linked spool's `remaining_weight_g` changes in
-  Materials, spoolbook's amount left for that spool follows. A spool counting
+  Materials, Spoolbook's amount left for that spool follows. A spool counting
   down sends once it settles (2 minutes after its last change), not once per
   gram.
 - **Prints.** When a print starts, the module notes each tool's spool and its
@@ -20,7 +20,7 @@ your spoolbook library:
   mid-print, is recorded with 0 g. A cancelled print records no print; the
   spool's amount left is still sent.
 - **On a printer.** When a linked spool goes on a tool (Materials'
-  `materials.tool` event), spoolbook marks it on that printer and tool, with
+  `materials.tool` event), Spoolbook marks it on that printer and tool, with
   the printer's name from Connect. When it comes off, the mark is cleared;
   where the spool is stored stays as it was. The module keeps each tool's
   last spool, so a swap sends both. Linking, relinking or unlinking a spool
@@ -29,7 +29,7 @@ your spoolbook library:
   a printer it never saw a spool on, or one Materials lists no tools for
   (Materials' routes show only the printers the module may see, its events
   every printer), is caught up at its next tool change. A
-  tool without a spoolbook tool number (see Tool numbers), or a printer id
+  tool without a Spoolbook tool number (see Tool numbers), or a printer id
   over 100 characters, sends nothing (logged once).
 - **A print whose settle never arrives** (a gap in the event stream, or the
   module down past Connect's event buffer) can't hold its spool's updates
@@ -40,22 +40,22 @@ your spoolbook library:
   is also forgotten when the printer starts another print or its spool
   leaves the tool. If Connect can't be asked, the bound is 48 hours.
 
-- **Twins.** Every spool gets a twin on the other side: a spoolbook spool
+- **Twins.** Every spool gets a twin on the other side: a Spoolbook spool
   gets a Materials spool, and a Materials spool, a printer's tagged one
-  included, gets a spoolbook spool, linked to each other. The first time,
+  included, gets a Spoolbook spool, linked to each other. The first time,
   the Spools page opens on a review of what that would do, and nothing is
   written until you apply it (see Set up). After that the module makes each
   new spool's twin within 5 minutes, or when the Spools page opens. A spool
-  used up in spoolbook is archived in Materials (reason consumed), and one
-  archived in Materials is marked used up in spoolbook; bringing one back
+  used up in Spoolbook is archived in Materials (reason consumed), and one
+  archived in Materials is marked used up in Spoolbook; bringing one back
   on either side leaves the other as it is.
 - **Tags.** When a printer reads a spool's OpenPrintTag tag and Materials
-  adds it as a new spool, a spoolbook spool linked by hand to an untagged
+  adds it as a new spool, a Spoolbook spool linked by hand to an untagged
   Materials spool of the same filament is moved onto it: the untagged one
   is merged into the tagged one, or archived when Materials won't merge
   (its location carries over).
 
-Updates wait in the module's store until spoolbook takes them, so a restart
+Updates wait in the module's store until Spoolbook takes them, so a restart
 or a network outage doesn't lose them. Some are dropped on purpose (see
 Delivery). Each print has a fixed id (SHA-256 of the printer, job, the job's
 start time and tool), so a retry or a replayed event never counts a print
@@ -79,11 +79,11 @@ answers. If the printer has started another print by then, the grams can
 include some of that print's filament. The amount left is still right. What is left of
 that race: filament Materials counts more than 2 minutes after the print
 settled, or a purge or unload in that window, lands in the next amount left
-rather than in the print's grams. Either way spoolbook's amount left ends up
+rather than in the print's grams. Either way Spoolbook's amount left ends up
 right; only how the grams are split between the print and the spool's other
 use can be off.
 
-Design: [spoolbook's spike](https://github.com/unstable-studios/spoolbook/blob/main/docs/spikes/prusa-connect-local.md),
+Design: [Spoolbook's spike](https://github.com/unstable-studios/spoolbook/blob/main/docs/spikes/prusa-connect-local.md),
 issue unstable-studios/spoolbook#239.
 
 ## Requirements
@@ -91,7 +91,7 @@ issue unstable-studios/spoolbook#239.
 - Prusa Connect Local 0.1.0-beta.3 or later, with a record backend declared
   under `resources.db` (the module keeps its links and queue there).
 - The Materials extension (`github.com/prusa3d/materials`), 0.2.5 or later.
-- A spoolbook library you can edit, on a spoolbook that answers who a token
+- A Spoolbook library you can edit, on a Spoolbook that answers who a token
   is and lists a library's spools (`GET /api/libraries/:id/token` and
   `GET /api/libraries/:id/spools`, unstable-studios/spoolbook#573 and #574).
 
@@ -131,19 +131,19 @@ or later, Node 22 and pnpm 11).
 ## Set up
 
 1. **Pair with a library.** Open the **Connection** tab, beside Settings
-   under Settings, Extensions, spoolbook, and select **Pair with spoolbook**.
-   It shows a code: select **Open spoolbook**, enter the code there and pick
+   under Settings, Extensions, Spoolbook, and select **Pair with Spoolbook**.
+   It shows a code: select **Open Spoolbook**, enter the code there and pick
    the library. The tab notices the approval within a few seconds and starts
    sending. The code lasts 10 minutes. The token the module gets is kept in
-   its store and never shown; spoolbook lists it under the library's API
+   its store and never shown; Spoolbook lists it under the library's API
    tokens as "Prusa Connect Local". **Disconnect…** stops sending, deletes the
-   token in spoolbook (retried until spoolbook answers) and keeps the links,
+   token in Spoolbook (retried until Spoolbook answers) and keeps the links,
    for pairing again. Pairing talks to `spoolbook_url`, which is
    `https://spoolbook.unstablestudios.com` unless you run your own.
-2. **Or enter a token instead.** Make one in spoolbook under Manage
+2. **Or enter a token instead.** Make one in Spoolbook under Manage
    libraries, API tokens, and enter it with the library id under Settings,
-   Extensions, spoolbook, Settings (or in the instance's `config:` block).
-   **Set up Prusa Connect** in spoolbook's API tokens card copies the
+   Extensions, Spoolbook, Settings (or in the instance's `config:` block).
+   **Set up Prusa Connect** in Spoolbook's API tokens card copies the
    library id and address:
 
    | option | what | default |
@@ -160,33 +160,33 @@ or later, Node 22 and pnpm 11).
    module starts on a fresh install and the **Connection** tab and
    `GET /status` (`setup`) say what to do.
 
-   Either way, the module then asks spoolbook who the token is
+   Either way, the module then asks Spoolbook who the token is
    (`GET /api/libraries/:id/token`), writing nothing, and shows the
    library's name on the Connection tab.
    A wrong token or library, an address that redirects, or one that isn't
-   spoolbook shows there the same way, until spoolbook takes the token. It
-   checks again within 5 minutes while spoolbook can't answer, and on the
+   Spoolbook shows there the same way, until Spoolbook takes the token. It
+   checks again within 5 minutes while Spoolbook can't answer, and on the
    pause schedule below while it refuses. Delivery doesn't wait for the
    check: a refused token pauses the queue as under Delivery.
 
-3. **Review the first sync.** Open **spoolbook** in Connect's sidebar. It
+3. **Review the first sync.** Open **Spoolbook** in Connect's sidebar. It
    opens on the first sync: every spool not yet linked, grouped by color,
    with what Apply does for each. Spools are matched in this order, each
    rule only where the one before it found nothing:
 
-   1. the OpenPrintTag tag a printer read, against the tag a spoolbook spool
+   1. the OpenPrintTag tag a printer read, against the tag a Spoolbook spool
       holds;
-   2. the OpenPrintTag material, or its package, against the one a spoolbook
+   2. the OpenPrintTag material, or its package, against the one a Spoolbook
       color names;
-   3. the barcode (GTIN) of Materials' package, against a spoolbook size's;
+   3. the barcode (GTIN) of Materials' package, against a Spoolbook size's;
    4. brand, material and a near color (RGB distance 60 or less), when only
       one spoolbook color fits.
 
    Within a color, spools pair by the closest amount left. Spools left over
-   are added to the other side: a spoolbook spool goes into Materials on its
+   are added to the other side: a Spoolbook spool goes into Materials on its
    OpenPrintTag material where its color names one, or on a custom material
    the module makes (one per color, kept by the module). A Materials spool
-   goes into spoolbook in its matched color, or a new color from its
+   goes into Spoolbook in its matched color, or a new color from its
    OpenPrintTag material. One no rule places waits for you to pick its
    color or add it as a new one. Skip leaves a spool out. **Review later** hides
    the review and makes nothing; **Review sync** brings it back. Apply runs
@@ -195,9 +195,9 @@ or later, Node 22 and pnpm 11).
 
    After that, the page lists Materials' spools grouped by filament and
    color, the ones still to link first, and you can link or unlink any
-   spool by hand: pick each one's spoolbook spool from the list beside it.
+   spool by hand: pick each one's Spoolbook spool from the list beside it.
    Spools of the same brand and a near color come first, and spools already
-   linked or used up are left out. A link whose spoolbook spool was merged
+   linked or used up are left out. A link whose Spoolbook spool was merged
    or renamed says where it went. The same is available as JSON:
 
    ```sh
@@ -220,14 +220,14 @@ or later, Node 22 and pnpm 11).
 
    `GET /status` shows what to fix in Settings (`setup`), the library, the
    updates waiting to go, each with its last error, and the prints in
-   progress. `GET /library` is the library's spools, read from spoolbook at
+   progress. `GET /library` is the library's spools, read from Spoolbook at
    most once a minute.
 
-4. **On each printer.** A printer's Status tab ends with a **spoolbook**
+4. **On each printer.** A printer's Status tab ends with a **Spoolbook**
    section: each tool, the spool on it, the grams Materials has left on it,
-   and **Open in spoolbook** for a linked spool (**Link spool** opens the
+   and **Open in Spoolbook** for a linked spool (**Link spool** opens the
    Spools page for one that isn't). `GET /printers/{device_id}/tools` is the
-   same as JSON. It reads Materials, not spoolbook.
+   same as JSON. It reads Materials, not Spoolbook.
 
 5. **On a dashboard.** Add the **Filament left** card: the grams left in the
    library by material, over the spools not used up. It reads the library
@@ -269,7 +269,7 @@ a rollback costs:
   resumes when a send works, or when the module starts with different
   settings (url, library or token); a restart with the same settings keeps
   the pause and its wait.
-- On 404 (no such spool, perhaps linked before it was made in spoolbook),
+- On 404 (no such spool, perhaps linked before it was made in Spoolbook),
   that spool's updates are kept and tried every 1 to 6 hours. After 7 days
   they are dropped and logged.
 - Gives up on 400, 413 and 422, logging each once: the update doesn't fit.
@@ -279,7 +279,7 @@ a rollback costs:
   print that hasn't gone yet.
 - A spool keeps one queued load, the latest, and one queued unload per
   printer and tool, so coming off one tool never hides coming off another.
-  They go in order; spoolbook keeps the latest load and clears only the tool
+  They go in order; Spoolbook keeps the latest load and clears only the tool
   an unload names. A replayed change older than the one queued is dropped.
 - Requests time out after 30 s, never follow a redirect, and the token never
   appears in a log line or an error.
@@ -289,7 +289,7 @@ a rollback costs:
 Checked against the SDK and Materials source at Connect `v0.1.0-beta.3`, and
 run end to end (`e2e/run.sh`, which clones Connect core `v0.1.0-beta.3`)
 against Connect's own demo server with Materials installed and a stand-in for
-spoolbook:
+Spoolbook:
 
 - The manifest parses with the SDK's own parser (`manifest.Parse`), and the
   route document with the host's (`routesapi.ParseFragment`); both are tests.
@@ -304,14 +304,14 @@ spoolbook:
 - The browser half's Spools page, tabs, printer section and card, in Chromium
   against a stub host (`ui/`, `pnpm run check`), and the host installing the
   bundle.
-- Prints reach spoolbook with the token, file name, date, tool and print id;
-  an amount left set in Materials reaches spoolbook after the delay.
+- Prints reach Spoolbook with the token, file name, date, tool and print id;
+  an amount left set in Materials reaches Spoolbook after the delay.
 
 Not verified yet:
 
-- **Pairing against spoolbook.** Built against spoolbook's device pairing
+- **Pairing against Spoolbook.** Built against Spoolbook's device pairing
   (unstable-studios/spoolbook#597) and tested against a stand-in; not yet
-  run against spoolbook itself.
+  run against Spoolbook itself.
 - **Writes to Materials.** The module adds, archives and merges Materials
   spools and adds custom materials through `routes.call` as itself. Read
   from Connect's source (a call without a person runs as the module, with no
@@ -339,11 +339,11 @@ Not verified yet:
 - **Tool numbers.** As PrusaSlicer numbers filaments: `e` or `e.0` is tool
   e, `0.s` (an MMU on the one extruder) is tool s. Anything else (an MMU on
   a later tool) is sent without a tool number, logged once.
-- **Real spoolbook.** Tested against spoolbook's handler code and a stand-in,
+- **Real Spoolbook.** Tested against Spoolbook's handler code and a stand-in,
   not yet against spoolbook.unstablestudios.com.
 - **Tool changes.** `materials.tool` and `device.get` (the printer's name)
   are read as the SDK and Materials' README describe them; neither has run
-  end to end yet. spoolbook takes `loaded` and `unloaded` only from the
+  end to end yet. Spoolbook takes `loaded` and `unloaded` only from the
   release that adds `on_printer` (unstable-studios/spoolbook#404); an older
   one answers 400, and the change is dropped and logged.
 - **Marketplace.** Not published there; Connect's license terms (OCL with
@@ -356,14 +356,14 @@ podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/
 ```
 
 - `main.go`: the SDK glue (handshake, settings, event stream, routes).
-- `internal/bridge`: Connect's events to spoolbook updates, and settling a
+- `internal/bridge`: Connect's events to Spoolbook updates, and settling a
   print's grams.
 - `internal/connect`: the record store, Materials' routes, the event
   dispatcher and this module's routes.
-- `internal/setup`: reads the settings and checks the token with spoolbook,
+- `internal/setup`: reads the settings and checks the token with Spoolbook,
   each problem as a sentence saying what to fix.
-- `pkg/spoolbook`: the HTTP client for spoolbook's token API.
-- `pkg/bridgekit`: what any spoolbook bridge shares: the store interface, the
+- `pkg/spoolbook`: the HTTP client for Spoolbook's token API.
+- `pkg/bridgekit`: what any Spoolbook bridge shares: the store interface, the
   links, the outbox, the fixed print ids and `Migrate`, which converts records
   older releases stored. No SDK imports, so another
   bridge (Spoolman, OctoPrint) can import it.

@@ -105,7 +105,7 @@ describe('the grams card', () => {
       .toBeInTheDocument();
   });
 
-  it("says spoolbook can't be read, and reads again on Try again", async () => {
+  it("says Spoolbook can't be read, and reads again on Try again", async () => {
     const stub = await placed([
       {
         status: 502,
@@ -120,7 +120,7 @@ describe('the grams card', () => {
     ]);
 
     await expect
-      .element(page.getByText("Couldn't read spoolbook"))
+      .element(page.getByText("Couldn't read Spoolbook"))
       .toBeInTheDocument();
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect
@@ -169,7 +169,7 @@ describe('the grams card', () => {
     await expect
       .element(
         page.getByText(
-          "spoolbook isn't answering. Grams are from its last answer.",
+          "Spoolbook isn't answering. Grams are from its last answer.",
         ),
       )
       .toBeInTheDocument();

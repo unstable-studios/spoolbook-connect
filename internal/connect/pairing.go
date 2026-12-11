@@ -65,11 +65,11 @@ func (rt *Routes) startPairing(w http.ResponseWriter, r *http.Request) {
 
 		switch {
 		case errors.As(err, &e) && e.Status == http.StatusTooManyRequests:
-			refuse(w, http.StatusTooManyRequests, "busy", "spoolbook has too many codes waiting. Try again in 10 minutes.")
+			refuse(w, http.StatusTooManyRequests, "busy", "Spoolbook has too many codes waiting. Try again in 10 minutes.")
 		case errors.As(err, &e) && e.Status != 0:
-			refuse(w, http.StatusBadGateway, "spoolbook", "spoolbook refused a code. Check the address in Settings and try again.")
+			refuse(w, http.StatusBadGateway, "spoolbook", "Spoolbook refused a code. Check the address in Settings and try again.")
 		default:
-			refuse(w, http.StatusBadGateway, "spoolbook", "Couldn't reach spoolbook. Check the address in Settings and try again.")
+			refuse(w, http.StatusBadGateway, "spoolbook", "Couldn't reach Spoolbook. Check the address in Settings and try again.")
 		}
 	default:
 		answer(w, http.StatusOK, v)

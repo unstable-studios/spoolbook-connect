@@ -2,10 +2,10 @@ name: spoolbook
 kind: sink
 version: 0.3.2
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
-title: spoolbook
+title: Spoolbook
 summary: >-
   Sends what Materials' spools have left, the prints that used them, and the
-  printer tool each is on, to a spoolbook library.
+  printer tool each is on, to a Spoolbook library.
 codeowner: Unstable Studios
 issue_tracker: https://github.com/unstable-studios/spoolbook-connect/issues
 lifecycle: experimental
@@ -33,7 +33,7 @@ platforms:
 egress:
   - option: spoolbook_url
     why: >-
-      Records spool amounts and prints in the spoolbook library the operator
+      Records spool amounts and prints in the Spoolbook library the operator
       names.
     sends: >-
       The linked spool's id, its amount left, per print the file name, date,
@@ -43,16 +43,16 @@ options:
   - key: spoolbook_url
     type: url
     default: https://spoolbook.unstablestudios.com
-    summary: The spoolbook address to send to.
+    summary: The Spoolbook address to send to.
   - key: token
     type: secret
     summary: >-
-      A library token from spoolbook, under Manage libraries, then API tokens.
+      A library token from Spoolbook, under Manage libraries, then API tokens.
       Leave it empty to pair from the Connection tab instead.
   - key: library
     type: string
     summary: >-
-      The spoolbook library ID the token belongs to. Leave it empty to pair from
+      The Spoolbook library ID the token belongs to. Leave it empty to pair from
       the Connection tab instead.
 ui:
   entry: ui/index.js
@@ -60,18 +60,18 @@ ui:
   contributes:
     pages:
       - path: spools
-        title: spoolbook
-        icon: spool
+        title: Spoolbook
+        icon: swatch-book
     settings:
       - id: connection
         title: Connection
     device_section:
       - id: tools
-        title: spoolbook
+        title: Spoolbook
     cards:
       - id: grams
         title: Filament left
-        description: Grams left in the spoolbook library, by material.
-        icon: spool
+        description: Grams left in the Spoolbook library, by material.
+        icon: swatch-book
         size: {w: 4, h: 4}
         least: {w: 2, h: 3}

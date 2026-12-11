@@ -17,20 +17,20 @@ import (
 )
 
 // The messages a person sees. Settings labels each option by its key:
-// token is "Token", library "Library", spoolbook_url "Spoolbook url".
+// token is "Token", library "Library", spoolbook_url "Spoolbook address".
 const (
-	NotPaired        = "Pair with a spoolbook library on the Connection tab. Nothing is sent until then."
+	NotPaired        = "Pair with a Spoolbook library on the Connection tab. Nothing is sent until then."
 	NoTokenNoLibrary = "Enter a library token and the library ID in Settings. Nothing is sent until then."
 	NoToken          = "Enter a library token in Settings. Nothing is sent until then."
 	NoLibrary        = "Enter the library ID in Settings. Nothing is sent until then."
-	BadToken         = "Token isn't a spoolbook library token. Copy it again from spoolbook into Settings."
-	BadLibrary       = "Library isn't a spoolbook library ID. Copy it from Set up Prusa Connect in spoolbook."
-	BadURL           = "Spoolbook url isn't a plain https address. Fix it in Settings."
-	Refused          = "spoolbook refused the token for this library. Check Token and Library in Settings, or create a new token in spoolbook."
-	NotSpoolbook     = "Spoolbook url doesn't answer like spoolbook. Check it in Settings."
-	Unreachable      = "Can't check the token with spoolbook. Trying again."
+	BadToken         = "Token isn't a Spoolbook library token. Copy it again from Spoolbook into Settings."
+	BadLibrary       = "Library isn't a Spoolbook library ID. Copy it from Set up Prusa Connect in Spoolbook."
+	BadURL           = "Spoolbook address isn't a plain https address. Fix it in Settings."
+	Refused          = "Spoolbook refused the token for this library. Check Token and Library in Settings, or create a new token in Spoolbook."
+	NotSpoolbook     = "Spoolbook address doesn't answer like Spoolbook. Check it in Settings."
+	Unreachable      = "Can't check the token with Spoolbook. Trying again."
 	StoreDown        = "Can't read this module's records. Restart the module in Connect."
-	PairRefused      = "spoolbook refused this pairing's token. Disconnect and pair again."
+	PairRefused      = "Spoolbook refused this pairing's token. Disconnect and pair again."
 )
 
 // Waits are how long Probe waits between checks: while spoolbook can't
@@ -144,9 +144,9 @@ func refusal(e *spoolbook.Error) string {
 	case e.Status == http.StatusUnauthorized, e.Status == http.StatusForbidden:
 		return Refused
 	case e.Status >= 300 && e.Status < 400 && e.Location != "":
-		return "spoolbook moved to " + e.Location + ". Set Spoolbook url to that address in Settings."
+		return "Spoolbook moved to " + e.Location + ". Enter it as Spoolbook address in Settings."
 	case e.Status >= 300 && e.Status < 400:
-		return "spoolbook moved. Set Spoolbook url to its new address in Settings."
+		return "Spoolbook moved. Enter its new address as Spoolbook address in Settings."
 	default:
 		return NotSpoolbook
 	}

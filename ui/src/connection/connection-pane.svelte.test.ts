@@ -55,7 +55,7 @@ describe('the connection tab', () => {
       .toBeInTheDocument();
   });
 
-  it('says spoolbook refuses the token, and what to fix', async () => {
+  it('says Spoolbook refuses the token, and what to fix', async () => {
     await opened([
       {
         status: 200,
@@ -64,12 +64,12 @@ describe('the connection tab', () => {
     ]);
 
     await expect
-      .element(page.getByText('spoolbook refuses updates'))
+      .element(page.getByText('Spoolbook refuses updates'))
       .toBeInTheDocument();
     await expect
       .element(
         page.getByText(
-          "spoolbook doesn't take the token. Check the token and library ID on the Settings tab.",
+          "Spoolbook doesn't take the token. Check the token and library ID on the Settings tab.",
         ),
       )
       .toBeInTheDocument();
@@ -105,7 +105,7 @@ describe('pairing', () => {
 
     await expect.element(page.getByText('BCDF-GHJK')).toBeInTheDocument();
     await expect
-      .element(page.getByRole('link', { name: 'Open spoolbook' }))
+      .element(page.getByRole('link', { name: 'Open Spoolbook' }))
       .toHaveAttribute(
         'href',
         'https://spoolbook.unstablestudios.com/app/pair',
@@ -125,7 +125,7 @@ describe('pairing', () => {
       { status: 200, body: STATUS },
     ]);
 
-    await page.getByRole('button', { name: 'Pair with spoolbook' }).click();
+    await page.getByRole('button', { name: 'Pair with Spoolbook' }).click();
 
     await expect.element(page.getByText('BCDF-GHJK')).toBeInTheDocument();
     const start = stub.calls.find(
@@ -161,7 +161,7 @@ describe('pairing', () => {
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
 
     await expect
-      .element(page.getByRole('button', { name: 'Pair with spoolbook' }))
+      .element(page.getByRole('button', { name: 'Pair with Spoolbook' }))
       .toBeInTheDocument();
     expect(
       stub.calls.some(
@@ -178,7 +178,7 @@ describe('pairing', () => {
 
     await expect.element(page.getByText('Shop')).toBeInTheDocument();
     await expect
-      .element(page.getByRole('button', { name: 'Pair with spoolbook' }))
+      .element(page.getByRole('button', { name: 'Pair with Spoolbook' }))
       .not.toBeInTheDocument();
   });
 });
