@@ -5,7 +5,6 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import {
     Alert,
@@ -63,10 +62,14 @@
   let libraryRead = $state(false);
   /** spoolbook didn't answer the last read: the library is as read before. */
   let libraryStale = $state(false);
+  // svelte/reactivity isn't in Connect's import map, so the bundle would
+  // carry a second Svelte runtime: plain state that's replaced, not mutated.
   /** Materials spools with a link or an unlink on its way. */
-  const busy = new SvelteSet<number>();
-  /** The spoolbook spool picked for a row while its link is on its way. */
-  const picked = new SvelteMap<number, string>();
+  let busy = $state<readonly number[]>([]);
+  /** The spoolbook spool picked for each row whose link is on its way. */
+  let picked = $state<readonly { id: number; label: string }[]>([]);
+  const isBusy = (id: number) => busy.includes(id);
+  const pickedFor = (id: number) => picked.find((p) => p.id === id)?.label;
   let retrying = $state<'spools' | 'library' | undefined>(undefined);
   let query = $state('');
   let shown = $state(PAGE);
@@ -167,10 +170,10 @@
 
   const link = async (row: SpoolRow, path: string | undefined) => {
     const target = path ? byPath.get(path) : undefined;
-    if (!target || busy.has(row.id)) return;
+    if (!target || isBusy(row.id)) return;
 
-    busy.add(row.id);
-    picked.set(row.id, describe(target, grams));
+    busy = [...busy, row.id];
+    picked = [...picked, { id: row.id, label: describe(target, grams) }];
     try {
       await routes.link(row.id, {
         brand: target.brand,
@@ -189,15 +192,15 @@
         }),
       );
     } finally {
-      busy.delete(row.id);
-      picked.delete(row.id);
+      busy = busy.filter((id) => id !== row.id);
+      picked = picked.filter((p) => p.id !== row.id);
     }
     await refocus(row.id);
   };
 
   const unlink = async (row: SpoolRow) => {
-    if (busy.has(row.id)) return;
-    busy.add(row.id);
+    if (isBusy(row.id)) return;
+    busy = [...busy, row.id];
     try {
       await routes.unlink(row.id);
       toast.success(t('spoolbook.spools.unlinked', { id: row.id }));
@@ -210,7 +213,7 @@
         }),
       );
     } finally {
-      busy.delete(row.id);
+      busy = busy.filter((id) => id !== row.id);
     }
     await refocus(row.id);
   };
@@ -416,20 +419,20 @@
                                 aria-label={t('spoolbook.spools.unlinkLabel', {
                                   id: row.id,
                                 })}
-                                pending={busy.has(row.id)}
+                                pending={isBusy(row.id)}
                                 onclick={() => void unlink(row)}
                               >
                                 {t('spoolbook.spools.unlink')}
                               </Button>
                             </div>
-                          {:else if busy.has(row.id)}
+                          {:else if isBusy(row.id)}
                             <span
                               class="inline-flex items-center gap-2"
                               data-part="linking"
                             >
                               <Spinner size="sm" />
                               <span
-                                >{picked.get(row.id) ??
+                                >{pickedFor(row.id) ??
                                   t('spoolbook.spools.linking')}</span
                               >
                             </span>

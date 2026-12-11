@@ -10,10 +10,11 @@ overrides:
 importers:
 
   .:
-    devDependencies:
+    dependencies:
       '@prusa/connect':
         specifier: link:../.prusa-connect/packages/typescript
         version: link:../.prusa-connect/packages/typescript
+    devDependencies:
       openapi-typescript:
         specifier: 7.13.0
         version: 7.13.0(typescript@6.0.3)
