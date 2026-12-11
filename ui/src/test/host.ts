@@ -56,7 +56,7 @@ const addressOf = (input: RequestInfo | URL): string => {
 };
 
 const answered = ({ status, body, contentType }: Answer): Response =>
-  new Response(JSON.stringify(body), {
+  new Response(status === 204 ? null : JSON.stringify(body), {
     status,
     headers: { 'content-type': contentType ?? 'application/json' },
   });

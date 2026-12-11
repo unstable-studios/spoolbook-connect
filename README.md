@@ -40,6 +40,21 @@ your spoolbook library:
   is also forgotten when the printer starts another print or its spool
   leaves the tool. If Connect can't be asked, the bound is 48 hours.
 
+- **Twins.** Every spool gets a twin on the other side: a spoolbook spool
+  gets a Materials spool, and a Materials spool, a printer's tagged one
+  included, gets a spoolbook spool, linked to each other. The first time,
+  the Spools page opens on a review of what that would do, and nothing is
+  written until you apply it (see Set up). After that the module makes each
+  new spool's twin within 5 minutes, or when the Spools page opens. A spool
+  used up in spoolbook is archived in Materials (reason consumed), and one
+  archived in Materials is marked used up in spoolbook; bringing one back
+  on either side leaves the other as it is.
+- **Tags.** When a printer reads a spool's OpenPrintTag tag and Materials
+  adds it as a new spool, a spoolbook spool linked by hand to an untagged
+  Materials spool of the same filament is moved onto it: the untagged one
+  is merged into the tagged one, or archived when Materials won't merge
+  (its location carries over).
+
 Updates wait in the module's store until spoolbook takes them, so a restart
 or a network outage doesn't lose them. Some are dropped on purpose (see
 Delivery). Each print has a fixed id (SHA-256 of the printer, job, the job's
@@ -141,13 +156,36 @@ or later, Node 22 and pnpm 11).
    pause schedule below while it refuses. Delivery doesn't wait for the
    check: a refused token pauses the queue as under Delivery.
 
-3. **Link spools.** Open **spoolbook** in Connect's sidebar. It lists
-   Materials' spools grouped by filament and color, the ones still to link
-   first. Pick each one's spoolbook spool from the list beside it: spools of
-   the same brand and a near color come first, and spools already linked or
-   used up are left out. A link whose spoolbook spool was merged or renamed
-   says where it went. The Connection tab lists the order automatic matching
-   will use. The same is available as JSON:
+3. **Review the first sync.** Open **spoolbook** in Connect's sidebar. It
+   opens on the first sync: every spool not yet linked, grouped by color,
+   with what Apply does for each. Spools are matched in this order, each
+   rule only where the one before it found nothing:
+
+   1. the OpenPrintTag tag a printer read, against the tag a spoolbook spool
+      holds;
+   2. the OpenPrintTag material, or its package, against the one a spoolbook
+      color names;
+   3. the barcode (GTIN) of Materials' package, against a spoolbook size's;
+   4. brand, material and a near color (RGB distance 60 or less), when only
+      one spoolbook color fits.
+
+   Within a color, spools pair by the closest amount left. Spools left over
+   are added to the other side: a spoolbook spool goes into Materials on its
+   OpenPrintTag material where its color names one, or on a custom material
+   the module makes (one per color, kept by the module). A Materials spool
+   goes into spoolbook in its matched color, or a new color from its
+   OpenPrintTag material. One no rule places waits for you to pick its
+   color or add it as a new one. Skip leaves a spool out. **Not now** hides
+   the review and makes nothing; **Review sync** brings it back. Apply runs
+   in the background with progress, survives a restart, and lists anything
+   that failed (retried on the next sync).
+
+   After that, the page lists Materials' spools grouped by filament and
+   color, the ones still to link first, and you can link or unlink any
+   spool by hand: pick each one's spoolbook spool from the list beside it.
+   Spools of the same brand and a near color come first, and spools already
+   linked or used up are left out. A link whose spoolbook spool was merged
+   or renamed says where it went. The same is available as JSON:
 
    ```sh
    M=http://prusa-connect.local:8080/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect
@@ -158,6 +196,9 @@ or later, Node 22 and pnpm 11).
    curl -H "$A" -H 'Content-Type: application/json' -X PUT "$M/links/12?token=$T" \
      -d '{"brand":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
    curl -H "$A" -X DELETE "$M/links/12?token=$T"
+   curl -H "$A" $M/plan
+   curl -H "$A" -H 'Content-Type: application/json' -X POST "$M/plan/apply?token=$T" -d '{}'
+   curl -H "$A" $M/plan/job
    curl -H "Authorization: Bearer $PCL_TOKEN" $M/status
    ```
 
@@ -231,6 +272,11 @@ spoolbook:
   an amount left set in Materials reaches spoolbook after the delay.
 
 Not verified yet:
+
+- **Writes to Materials.** The module adds, archives and merges Materials
+  spools and adds custom materials through `routes.call` as itself. Read
+  from Connect's source (a call without a person runs as the module, with no
+  resource check); not yet run against the demo.
 
 - **Grams.** The demo's simulated printers report no filament use, so
   Materials' weights never drop there and every demo print went with 0 g.

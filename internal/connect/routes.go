@@ -21,6 +21,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/internal/twins"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
@@ -43,6 +44,11 @@ type Routes struct {
 	// default when nil.
 	Log    *slog.Logger
 	Spools SpoolLister
+	// Twins plans and makes twins; the plan routes answer 503 without it.
+	Twins *twins.Runner
+	// Background is the process's context, for an Apply that outlives its
+	// request.
+	Background context.Context
 	// Opened runs when the Spools page read the library: a nudge to make
 	// twins now. Optional; it must not block.
 	Opened func()
@@ -236,6 +242,7 @@ func (rt *Routes) Handler() http.Handler {
 	mux.HandleFunc("GET /spools", rt.listSpools)
 	mux.HandleFunc("GET /status", rt.status)
 	mux.HandleFunc("GET /library", rt.library)
+	rt.planRoutes(mux)
 
 	return mux
 }

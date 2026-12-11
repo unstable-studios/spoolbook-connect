@@ -177,6 +177,390 @@
             "description": "The OpenPrintTag tag's instance UUID."
           }
         }
+      },
+      "CreateTarget": {
+        "type": "object",
+        "description": "Where a spoolbook twin goes: an existing color (color and variant), a color found or made from an OpenPrintTag material (opt), or one made from fields.",
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "The filament, \u003cbrand\u003e/\u003cslug\u003e."
+          },
+          "variant": {
+            "type": "string",
+            "description": "The color's id."
+          },
+          "size": {
+            "type": "string"
+          },
+          "opt": {
+            "type": "string",
+            "description": "An OpenPrintTag material UUID."
+          },
+          "package": {
+            "type": "string",
+            "description": "Its package's UUID."
+          },
+          "fields": {
+            "type": "object",
+            "properties": {
+              "brand": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "material": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "hex": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "PlanAction": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "link",
+              "add_to_materials",
+              "add_to_spoolbook",
+              "merge",
+              "undecided",
+              "archive",
+              "finish"
+            ]
+          },
+          "materials": {
+            "type": "integer",
+            "description": "The Materials spool: linked, merged from, or the source of a spoolbook twin."
+          },
+          "into": {
+            "type": "integer",
+            "description": "The printer spool a merge folds into."
+          },
+          "spoolbook": {
+            "type": "string",
+            "description": "The spoolbook spool, \u003cbrand\u003e/\u003cfilament\u003e/\u003cspool\u003e."
+          },
+          "rung": {
+            "type": "string",
+            "description": "The matching rule that decided: tag, opt_material, opt_package, gtin, name, picked."
+          },
+          "target": {
+            "$ref": "#/components/schemas/CreateTarget"
+          },
+          "material": {
+            "type": "string",
+            "description": "The Materials catalogue material a new twin goes on; empty for a custom one."
+          },
+          "package": {
+            "type": "string"
+          },
+          "remaining": {
+            "type": "number"
+          },
+          "custom": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "brand": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "color_rgba": {
+                "type": "string"
+              }
+            }
+          },
+          "near": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The colors an undecided spool came close to."
+          }
+        }
+      },
+      "PlanGroup": {
+        "type": "object",
+        "required": [
+          "key",
+          "brand",
+          "name",
+          "spoolbook",
+          "materials",
+          "actions"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "\u003cbrand\u003e/\u003cfilament\u003e/\u003ccolor\u003e, or materials/\u003cmaterial uuid\u003e for a Materials material no rule placed."
+          },
+          "brand": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "swatch": {
+            "type": "string",
+            "description": "#rrggbb."
+          },
+          "spoolbook": {
+            "type": "integer",
+            "description": "Unlinked spoolbook spools."
+          },
+          "materials": {
+            "type": "integer",
+            "description": "Unlinked Materials spools."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanAction"
+            }
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "required": [
+          "groups",
+          "linked"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanGroup"
+            },
+            "description": "What needs a decision first."
+          },
+          "linked": {
+            "type": "integer",
+            "description": "Links already in place, kept."
+          },
+          "lost": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "spoolbook spools whose Materials twin was deleted."
+          },
+          "gone": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Materials spools whose spoolbook twin is no longer in the library."
+          }
+        }
+      },
+      "Picks": {
+        "type": "object",
+        "properties": {
+          "colors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "materials/\u003cmaterial uuid\u003e to a color key."
+          },
+          "twins": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A Materials spool id to a spoolbook path, or to an empty string to add it to spoolbook."
+          },
+          "skip": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "m/\u003cMaterials id\u003e or s/\u003cspoolbook path\u003e."
+          }
+        }
+      },
+      "Failure": {
+        "type": "object",
+        "required": [
+          "action",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PlanAction"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "required": [
+          "done",
+          "waiting",
+          "lost"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          },
+          "waiting": {
+            "type": "integer"
+          },
+          "lost": {
+            "type": "integer"
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "required": [
+          "state",
+          "started",
+          "total",
+          "report"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done"
+            ]
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Report"
+          }
+        }
+      },
+      "PlanColor": {
+        "type": "object",
+        "required": [
+          "key",
+          "brand",
+          "name",
+          "color"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "swatch": {
+            "type": "string"
+          }
+        }
+      },
+      "PlanAnswer": {
+        "type": "object",
+        "required": [
+          "review",
+          "dismissed",
+          "plan",
+          "counts",
+          "colors",
+          "picks"
+        ],
+        "properties": {
+          "review": {
+            "type": "boolean",
+            "description": "Set until the first plan is applied."
+          },
+          "dismissed": {
+            "type": "boolean",
+            "description": "Set when the review was put off (Not now)."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Actions by kind."
+          },
+          "colors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanColor"
+            }
+          },
+          "picks": {
+            "$ref": "#/components/schemas/Picks"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        }
+      },
+      "JobAnswer": {
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Job"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       }
     }
   },
@@ -384,6 +768,297 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan": {
+      "get": {
+        "operationId": "read-plan",
+        "summary": "The plan that gives every spool a twin",
+        "description": "Every spool not linked, finished or archived, with what would make its twin, grouped by color: built from the library, Materials' spools, the links and the person's picks. Until the first plan is applied nothing is made in the background.",
+        "responses": {
+          "200": {
+            "description": "The plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanAnswer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply": {
+      "post": {
+        "operationId": "apply-plan",
+        "summary": "Apply the plan",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Starts making the plan in the background, then makes twins automatically from then on. GET /plan/job follows it.",
+        "responses": {
+          "202": {
+            "description": "Started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAnswer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/running or /not-set-up: an apply is running, or no library is connected.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss": {
+      "post": {
+        "operationId": "dismiss-plan",
+        "summary": "Put the review off (Not now)",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Hides the review on the Spools page. Nothing is made until the plan is applied.",
+        "responses": {
+          "204": {
+            "description": "Put off."
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/job": {
+      "get": {
+        "operationId": "read-plan-job",
+        "summary": "The last apply's progress",
+        "responses": {
+          "200": {
+            "description": "The last apply, null for none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAnswer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "The last apply: running or done, how many of its actions are made, and each one that failed with the reason."
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/picks": {
+      "put": {
+        "operationId": "put-plan-picks",
+        "summary": "Keep the review's picks",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Picks"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plan with the picks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "spoolbook-connect/body: the picks aren't JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/not-set-up: no library is connected, or spoolbook refuses the settings.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/spoolbook, /materials or /store: spoolbook, Materials or the store can't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Keeps the person's decisions on the review (a color for a Materials material, a spool's twin, spools to skip) and answers the plan with them."
       }
     },
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools": {

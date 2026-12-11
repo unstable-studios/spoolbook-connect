@@ -6,17 +6,34 @@ import type { operations } from "./module-api.js";
 
 /** Every operation the document declares, keyed by its operationId. */
 export const operationTable = {
+  "apply-plan": { id: "apply-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply", response: "json", anonymous: false },
   "delete-link": { id: "delete-link", method: "DELETE", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", response: "none", anonymous: false },
+  "dismiss-plan": { id: "dismiss-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss", response: "none", anonymous: false },
   "list-links": { id: "list-links", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links", response: "json", anonymous: false },
   "list-spools": { id: "list-spools", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools", response: "json", anonymous: false },
   "put-link": { id: "put-link", method: "PUT", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", body: "application/json", response: "json", anonymous: false },
+  "put-plan-picks": { id: "put-plan-picks", method: "PUT", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/picks", body: "application/json", response: "json", anonymous: false },
   "read-library": { id: "read-library", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/library", response: "json", anonymous: false },
+  "read-plan": { id: "read-plan", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan", response: "json", anonymous: false },
+  "read-plan-job": { id: "read-plan-job", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/job", response: "json", anonymous: false },
   "read-status": { id: "read-status", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status", response: "json", anonymous: false },
   "read-token": { id: "read-token", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/token", response: "json", anonymous: false },
 } as const satisfies Record<string, Operation>;
 
 /** The routes of module com.github.aux.unstable-studios.spoolbook-connect, one method per operation, bound to one transport. */
 export interface Operations {
+  /**
+   * POST /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/apply
+   *
+   * Apply the plan
+   */
+  applyPlan(
+    request: {
+      query: operations["apply-plan"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["apply-plan"]["responses"][202]["content"]["application/json"]>;
+
   /**
    * DELETE /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}
    *
@@ -26,6 +43,18 @@ export interface Operations {
     request: {
       path: operations["delete-link"]["parameters"]["path"];
       query: operations["delete-link"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
+   * POST /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss
+   *
+   * Put the review off (Not now)
+   */
+  dismissPlan(
+    request: {
+      query: operations["dismiss-plan"]["parameters"]["query"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -65,6 +94,19 @@ export interface Operations {
   ): Promise<operations["put-link"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * PUT /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/picks
+   *
+   * Keep the review's picks
+   */
+  putPlanPicks(
+    request: {
+      query: operations["put-plan-picks"]["parameters"]["query"];
+      body: NonNullable<operations["put-plan-picks"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["put-plan-picks"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/library
    *
    * The spoolbook library's spools
@@ -73,6 +115,26 @@ export interface Operations {
     request?: Record<string, never>,
     signal?: AbortSignal,
   ): Promise<operations["read-library"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan
+   *
+   * The plan that gives every spool a twin
+   */
+  readPlan(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["read-plan"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/job
+   *
+   * The last apply's progress
+   */
+  readPlanJob(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["read-plan-job"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/status
@@ -98,11 +160,16 @@ export interface Operations {
 /** bindOperations closes every operation over the transport that sends it. */
 export function bindOperations(transport: Transport): Operations {
   return {
+    applyPlan: (request, signal) => transport.call(operationTable["apply-plan"], request, signal),
     deleteLink: (request, signal) => transport.call(operationTable["delete-link"], request, signal),
+    dismissPlan: (request, signal) => transport.call(operationTable["dismiss-plan"], request, signal),
     listLinks: (request = {}, signal) => transport.call(operationTable["list-links"], request, signal),
     listSpools: (request = {}, signal) => transport.call(operationTable["list-spools"], request, signal),
     putLink: (request, signal) => transport.call(operationTable["put-link"], request, signal),
+    putPlanPicks: (request, signal) => transport.call(operationTable["put-plan-picks"], request, signal),
     readLibrary: (request = {}, signal) => transport.call(operationTable["read-library"], request, signal),
+    readPlan: (request = {}, signal) => transport.call(operationTable["read-plan"], request, signal),
+    readPlanJob: (request = {}, signal) => transport.call(operationTable["read-plan-job"], request, signal),
     readStatus: (request = {}, signal) => transport.call(operationTable["read-status"], request, signal),
     readToken: (request = {}, signal) => transport.call(operationTable["read-token"], request, signal),
   };

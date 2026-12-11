@@ -78,10 +78,11 @@ const (
 	endsPrefix    = "twins/ends/"
 )
 
-// State is whether the first plan was applied or put off. Until it is,
-// nothing is created in the background.
+// State is whether the first plan was applied. Until it is, nothing is
+// created in the background: putting the review off (Not now) only hides it.
 type State struct {
-	// Started is when twins began to be made automatically; zero before.
+	// Started is when the first plan was applied and twins began to be made
+	// automatically; zero before.
 	Started time.Time `json:"started,omitzero"`
 	// Dismissed is set when the person chose Not now on the review.
 	Dismissed bool `json:"dismissed,omitempty"`
@@ -112,6 +113,8 @@ type Runner struct {
 
 	// mu keeps two runs (the poll and Apply) from making one twin twice.
 	mu sync.Mutex
+	// jobMu holds Begin's read-then-write.
+	jobMu sync.Mutex
 }
 
 func (r *Runner) now() time.Time {
@@ -452,8 +455,8 @@ func (r *Runner) Input(ctx context.Context, lib spoolbook.Library) (Input, error
 	return in, nil
 }
 
-// Sync makes every twin the plan holds, once the first plan was applied or
-// put off; before that it does nothing. Undecided spools are counted.
+// Sync makes every twin the plan holds, once the first plan was applied;
+// before that it does nothing. Undecided spools are counted.
 func (r *Runner) Sync(ctx context.Context, lib spoolbook.Library) (Report, error) {
 	state, err := r.State(ctx)
 	if err != nil || state.Started.IsZero() {
