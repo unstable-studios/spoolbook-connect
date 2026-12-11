@@ -23,6 +23,9 @@ type fakeMaterials struct {
 	adds    int
 	lose    bool
 	gone    map[string]bool
+	merge   error
+	merged  [][2]int64
+	patches map[int64][]Patch
 }
 
 func (f *fakeMaterials) Stock(context.Context) ([]MSpool, error) { return f.stock, nil }
@@ -45,7 +48,15 @@ func (f *fakeMaterials) Add(_ context.Context, d Draft) (int64, error) {
 	return id, nil
 }
 
-func (f *fakeMaterials) Patch(context.Context, int64, Patch) error { return nil }
+func (f *fakeMaterials) Patch(_ context.Context, id int64, p Patch) error {
+	if f.patches == nil {
+		f.patches = map[int64][]Patch{}
+	}
+
+	f.patches[id] = append(f.patches[id], p)
+
+	return nil
+}
 
 func (f *fakeMaterials) Custom(_ context.Context, c Custom) (string, error) {
 	if f.customs == nil {
@@ -58,7 +69,45 @@ func (f *fakeMaterials) Custom(_ context.Context, c Custom) (string, error) {
 	return uuid, nil
 }
 
-func (f *fakeMaterials) Merge(context.Context, int64, int64) error { return nil }
+func (f *fakeMaterials) Merge(_ context.Context, id, into int64) error {
+	if f.merge != nil {
+		return f.merge
+	}
+
+	f.merged = append(f.merged, [2]int64{id, into})
+
+	return nil
+}
+
+// fakeSpoolbook makes spools at "<variant or opt>/<key id>", refusing keys
+// listed in refuse.
+type fakeSpoolbook struct {
+	requests [][]spoolbook.CreateSpool
+	refuse   map[string]bool
+}
+
+func (f *fakeSpoolbook) Create(_ context.Context, spools []spoolbook.CreateSpool) (spoolbook.CreateResult, error) {
+	f.requests = append(f.requests, spools)
+
+	var res spoolbook.CreateResult
+
+	for _, c := range spools {
+		if f.refuse[c.Key] {
+			res.Spools = append(res.Spools, spoolbook.Created{Key: c.Key, Error: &struct {
+				Code  string `json:"code"`
+				Title string `json:"title"`
+			}{"no-color", "No such color"}})
+
+			continue
+		}
+
+		res.Spools = append(res.Spools, spoolbook.Created{
+			Key: c.Key, Created: true, Path: "made/" + strings.ReplaceAll(c.Key, "/", "-") + "/1",
+		})
+	}
+
+	return res, nil
+}
 
 func runner(m *fakeMaterials) (*Runner, *bridgekit.Links) {
 	kv := bridgekit.NewMemKV()
@@ -285,4 +334,111 @@ func (l *lockedMaterials) stock() []MSpool {
 	defer l.mu.Unlock()
 
 	return slices.Clone(l.fakeMaterials.stock)
+}
+
+func TestAddToSpoolbookSendsBatchesAndLinks(t *testing.T) {
+	var stock []MSpool
+	var plan Plan
+
+	g := Group{}
+	for i := int64(1); i <= 60; i++ {
+		m := MSpool{Spool: match.Spool{ID: i, Remaining: float64(i)}}
+		if i == 2 {
+			m.Source, m.UUID = "printer", "tag-2"
+		}
+
+		stock = append(stock, m)
+		g.Actions = append(g.Actions, Action{Kind: AddToSpoolbook, Materials: i, Target: &spoolbook.CreateTarget{OPT: "opt"}})
+	}
+
+	plan.Groups = []Group{g}
+	sb := &fakeSpoolbook{refuse: map[string]bool{"materials/7": true}}
+	r, links := runner(&fakeMaterials{stock: stock})
+	r.Spoolbook = sb
+
+	rep := r.Run(context.Background(), plan, stock, nil)
+
+	if len(sb.requests) != 2 || len(sb.requests[0]) != spoolbook.MaxCreate || len(sb.requests[1]) != 10 {
+		t.Fatalf("%d requests", len(sb.requests))
+	}
+
+	first := sb.requests[0]
+	if first[1].Tag != "tag-2" || first[0].Tag != "" || *first[2].Remaining != 3 || first[2].Key != "materials/3" {
+		t.Fatalf("sent %+v", first[:3])
+	}
+
+	if rep.Done != 59 || len(rep.Failed) != 1 || rep.Failed[0].Reason != "No such color" {
+		t.Fatalf("report %+v", rep)
+	}
+
+	if l, err := links.Get(context.Background(), 3); err != nil || l.Spool.String() != "made/materials-3/1" {
+		t.Fatalf("link %+v %v", l, err)
+	}
+}
+
+func TestMergeMovesTheLink(t *testing.T) {
+	m := &fakeMaterials{}
+	r, links := runner(m)
+	ctx := context.Background()
+
+	if err := links.Put(ctx, bridgekit.Link{OutsideSpool: 12, Spool: spoolbook.Spool{Brand: "p", Filament: "pla", Spool: "6"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Do(ctx, Action{Kind: Merge, Materials: 12, Into: 13, Spoolbook: "p/pla/6"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(m.merged) != 1 || m.merged[0] != [2]int64{12, 13} {
+		t.Fatalf("merged %v", m.merged)
+	}
+
+	if _, err := links.Get(ctx, 12); !errors.Is(err, bridgekit.ErrNotFound) {
+		t.Fatalf("hand twin still linked: %v", err)
+	}
+
+	if l, err := links.Get(ctx, 13); err != nil || l.Spool.String() != "p/pla/6" {
+		t.Fatalf("tag spool link %+v %v", l, err)
+	}
+}
+
+func TestRefusedMergeArchivesTheHandTwin(t *testing.T) {
+	place := int64(4)
+	m := &fakeMaterials{merge: ErrMergeRefused, stock: []MSpool{{Spool: match.Spool{ID: 12}, LocationID: &place}, {Spool: match.Spool{ID: 13}}}}
+	r, links := runner(m)
+	ctx := context.Background()
+
+	if err := r.Do(ctx, Action{Kind: Merge, Materials: 12, Into: 13, Spoolbook: "p/pla/6"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if p := m.patches[13]; len(p) != 1 || *p[0].LocationID != 4 {
+		t.Fatalf("tag spool patches %+v, want the hand twin's place", p)
+	}
+
+	if p := m.patches[12]; len(p) != 1 || !*p[0].Archived || *p[0].Reason != "other" || *p[0].ReasonNote != ReplacedNote {
+		t.Fatalf("hand twin patches %+v", p)
+	}
+
+	if l, err := links.Get(ctx, 13); err != nil || l.Spool.String() != "p/pla/6" {
+		t.Fatalf("tag spool link %+v %v", l, err)
+	}
+}
+
+func TestMergeWaitsForASpoolOnATool(t *testing.T) {
+	m := &fakeMaterials{merge: ErrOnTool}
+	r, links := runner(m)
+	ctx := context.Background()
+
+	if err := links.Put(ctx, bridgekit.Link{OutsideSpool: 12, Spool: spoolbook.Spool{Brand: "p", Filament: "pla", Spool: "6"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Do(ctx, Action{Kind: Merge, Materials: 12, Into: 13, Spoolbook: "p/pla/6"}, nil); !errors.Is(err, ErrOnTool) {
+		t.Fatalf("err %v", err)
+	}
+
+	if _, err := links.Get(ctx, 12); err != nil || len(m.patches) != 0 {
+		t.Fatalf("changed something while the spool is on a tool: %v %v", err, m.patches)
+	}
 }

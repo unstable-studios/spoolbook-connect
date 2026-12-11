@@ -941,3 +941,21 @@ func TestPrintingCachesTheToolsRead(t *testing.T) {
 		t.Errorf("not read again after %v", cacheFor)
 	}
 }
+
+func TestOnSpoolNudgesTwinsForAnUnlinkedSpool(t *testing.T) {
+	t.Parallel()
+
+	b, _, _, _ := setup(t)
+	nudged := 0
+	b.NewSpool = func() { nudged++ }
+
+	for _, ev := range []SpoolEvent{{SpoolID: 9, Remaining: 100}, {SpoolID: 1, Remaining: 700}, {SpoolID: 9, Deleted: true}} {
+		if err := b.OnSpool(context.Background(), ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if nudged != 1 {
+		t.Fatalf("nudged %d times, want once: for the unlinked spool, not the linked or the deleted one", nudged)
+	}
+}
