@@ -405,3 +405,70 @@ func TestLibrary(t *testing.T) {
 		t.Errorf("Library(7) = %+v, %v, query %q", lib, err, query)
 	}
 }
+
+func TestCreate(t *testing.T) {
+	t.Parallel()
+
+	var got struct {
+		Spools []CreateSpool `json:"spools"`
+	}
+
+	var auth, method, kind string
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		auth, method, kind = r.Header.Get("Authorization"), r.Method, r.Header.Get("Content-Type")
+		if r.URL.Path != "/api/libraries/"+testLibrary+"/spools" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"revision":9,"spools":[{"key":"materials/1","path":"prusament/pla/s9","created":true},
+			{"key":"materials/2","error":{"code":"no-color","title":"No such color"}}]}`))
+	})
+
+	left := 640.5
+	res, err := c.Create(context.Background(), []CreateSpool{
+		{Key: "materials/1", Target: CreateTarget{Color: "prusament/pla", Variant: "galaxy-black"}, Remaining: &left},
+		{Key: "materials/2", Target: CreateTarget{OPT: "opt-1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if method != http.MethodPost || kind != "application/json" || !strings.HasPrefix(auth, "Bearer ") {
+		t.Fatalf("method %s content type %q auth %q", method, kind, auth)
+	}
+
+	if len(got.Spools) != 2 || got.Spools[0].Target.Variant != "galaxy-black" || *got.Spools[0].Remaining != 640.5 || got.Spools[1].Target.OPT != "opt-1" {
+		t.Fatalf("sent %+v", got.Spools)
+	}
+
+	if res.Revision != 9 || res.Spools[0].Path != "prusament/pla/s9" || !res.Spools[0].Created || res.Spools[1].Error.Code != "no-color" {
+		t.Fatalf("answer %+v", res)
+	}
+}
+
+func TestCreateRefusesAnEmptyOrOversizeBatch(t *testing.T) {
+	t.Parallel()
+
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { t.Error("sent a request") })
+
+	for _, n := range []int{0, MaxCreate + 1} {
+		var e *Error
+		if _, err := c.Create(context.Background(), make([]CreateSpool, n)); !errors.As(err, &e) || e.Class != Permanent {
+			t.Fatalf("%d spools: %v", n, err)
+		}
+	}
+}
+
+func TestCreateRefusedTokenPauses(t *testing.T) {
+	t.Parallel()
+
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+
+	var e *Error
+	if _, err := c.Create(context.Background(), []CreateSpool{{Key: "k"}}); !errors.As(err, &e) || e.Class != Pause {
+		t.Fatalf("err %v", err)
+	}
+}

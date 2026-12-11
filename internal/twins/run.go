@@ -43,6 +43,25 @@ type Materials interface {
 	Merge(ctx context.Context, id, into int64) error
 }
 
+// Spoolbook makes spools in spoolbook.
+type Spoolbook interface {
+	Create(ctx context.Context, spools []spoolbook.CreateSpool) (spoolbook.CreateResult, error)
+}
+
+// Materials' refusals the runner acts on, as the adapter reports them.
+var (
+	// ErrMergeRefused: Materials won't merge these two spools.
+	ErrMergeRefused = errors.New("twins: merge refused")
+	// ErrOnTool: the spool is on a printer tool, so it can't be archived or
+	// merged until it comes off.
+	ErrOnTool = errors.New("twins: spool is on a printer tool")
+	// ErrArchived is Materials refusing a spool already archived.
+	ErrArchived = errors.New("twins: spool is archived")
+)
+
+// ReplacedNote is the archive note of a hand-made twin a tag spool replaced.
+const ReplacedNote = "Replaced by the spool its tag reported"
+
 // Marker starts the notes of a Materials spool this module made, so a create
 // whose answer was lost is found instead of made twice.
 const Marker = "spoolbook: "
@@ -78,6 +97,7 @@ type Runner struct {
 	KV        bridgekit.KV
 	Links     *bridgekit.Links
 	Materials Materials
+	Spoolbook Spoolbook
 	// Relinked runs after a link is made, as the link routes do.
 	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
 	// GTIN answers a catalogue package's GTIN, read through Materials'
@@ -138,6 +158,15 @@ func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
 		return r.link(ctx, a.Materials, a.Spoolbook)
 	case AddToMaterials:
 		return r.addToMaterials(ctx, a, stock)
+	case AddToSpoolbook:
+		rep := r.addToSpoolbook(ctx, []Action{a}, stock)
+		if len(rep.Failed) > 0 {
+			return errors.New(rep.Failed[0].Reason)
+		}
+
+		return nil
+	case Merge:
+		return r.merge(ctx, a, stock)
 	default:
 		return fmt.Errorf("%w: %s", ErrUnsupported, a.Kind)
 	}
@@ -430,6 +459,8 @@ func (r *Runner) Run(ctx context.Context, plan Plan, stock []MSpool, progress fu
 func (r *Runner) run(ctx context.Context, plan Plan, stock []MSpool, progress func(Report)) Report {
 	rep := Report{Lost: len(plan.Lost)}
 
+	var creates []Action
+
 	for _, g := range plan.Groups {
 		for _, a := range g.Actions {
 			if ctx.Err() != nil {
@@ -438,6 +469,11 @@ func (r *Runner) run(ctx context.Context, plan Plan, stock []MSpool, progress fu
 
 			if a.Kind == Undecided {
 				rep.Waiting++
+				continue
+			}
+
+			if a.Kind == AddToSpoolbook {
+				creates = append(creates, a)
 				continue
 			}
 
@@ -458,5 +494,203 @@ func (r *Runner) run(ctx context.Context, plan Plan, stock []MSpool, progress fu
 		}
 	}
 
+	for len(creates) > 0 && ctx.Err() == nil {
+		n := min(len(creates), spoolbook.MaxCreate)
+		batch := r.addToSpoolbook(ctx, creates[:n], stock)
+		creates = creates[n:]
+
+		rep.Done += batch.Done
+		rep.Failed = append(rep.Failed, batch.Failed...)
+
+		if progress != nil {
+			progress(rep)
+		}
+	}
+
 	return rep
+}
+
+// addToSpoolbook makes the spoolbook twins of Materials spools in one
+// request, keyed by the Materials spool: spoolbook answers the spool it
+// already made for a key, so a lost answer is sent again safely.
+func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []MSpool) Report {
+	var rep Report
+
+	fail := func(a Action, reason string) {
+		rep.Failed = append(rep.Failed, Failure{Action: a, Reason: reason})
+	}
+
+	if r.Spoolbook == nil {
+		for _, a := range actions {
+			fail(a, "not connected to spoolbook")
+		}
+
+		return rep
+	}
+
+	if stock == nil {
+		var err error
+		if stock, err = r.Materials.Stock(ctx); err != nil {
+			for _, a := range actions {
+				fail(a, err.Error())
+			}
+
+			return rep
+		}
+	}
+
+	byID := map[int64]MSpool{}
+	for _, m := range stock {
+		byID[m.ID] = m
+	}
+
+	var (
+		send []spoolbook.CreateSpool
+		sent []Action
+	)
+
+	for _, a := range actions {
+		m, ok := byID[a.Materials]
+
+		switch {
+		case !ok:
+			fail(a, "the Materials spool is gone")
+			continue
+		case a.Target == nil:
+			fail(a, "nothing says what to add it as")
+			continue
+		case m.UUID == "":
+			fail(a, "the Materials spool has no uuid")
+			continue
+		}
+
+		left := m.Remaining
+		c := spoolbook.CreateSpool{Key: CreateKey(m.UUID), Target: *a.Target, Remaining: &left}
+		if m.Source == "printer" {
+			c.Tag = m.UUID
+		}
+
+		send, sent = append(send, c), append(sent, a)
+	}
+
+	if len(send) == 0 {
+		return rep
+	}
+
+	res, err := r.Spoolbook.Create(ctx, send)
+	if err != nil {
+		for _, a := range sent {
+			fail(a, err.Error())
+		}
+
+		return rep
+	}
+
+	answers := map[string]spoolbook.Created{}
+	for _, c := range res.Spools {
+		answers[c.Key] = c
+	}
+
+	for _, a := range sent {
+		c, ok := answers[CreateKey(byID[a.Materials].UUID)]
+
+		switch {
+		case !ok:
+			fail(a, "spoolbook didn't answer for this spool")
+		case c.Error != nil:
+			fail(a, c.Error.Title)
+		default:
+			if err := r.link(ctx, a.Materials, c.Path); err != nil {
+				fail(a, err.Error())
+			} else {
+				rep.Done++
+			}
+		}
+	}
+
+	return rep
+}
+
+// CreateKey is a Materials spool's key in spoolbook's create route: its
+// uuid, which no other Materials database reuses, unlike its id.
+func CreateKey(uuid string) string { return "materials/" + uuid }
+
+// merge folds a hand-made Materials twin into the spool a printer read from
+// the same tag, and moves the link to it. When Materials refuses the merge
+// (another material, say), the tag spool takes the link and the hand twin is
+// archived, its place carried over. A hand twin on a tool waits until it
+// comes off.
+func (r *Runner) merge(ctx context.Context, a Action, stock []MSpool) error {
+	if stock == nil {
+		var err error
+		if stock, err = r.Materials.Stock(ctx); err != nil {
+			return err
+		}
+	}
+
+	var err error
+
+	// an archived hand twin has left stock: Materials won't merge it, and
+	// only the link moves
+	if hand, ok := spoolIn(stock, a.Materials); !ok || !hand.Archived {
+		err = r.Materials.Merge(ctx, a.Materials, a.Into)
+	}
+
+	switch {
+	case err == nil, errors.Is(err, ErrArchived):
+	case errors.Is(err, ErrOnTool):
+		return fmt.Errorf("spool %d is on a printer tool; it merges once it comes off: %w", a.Materials, err)
+	case errors.Is(err, ErrMergeRefused):
+		if err := r.replace(ctx, a, stock); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("merge spool %d into %d: %w", a.Materials, a.Into, err)
+	}
+
+	if err := r.link(ctx, a.Into, a.Spoolbook); err != nil {
+		return err
+	}
+
+	if err := r.Links.Delete(ctx, a.Materials); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+		return err
+	}
+
+	return nil
+}
+
+// replace archives a hand twin Materials won't merge, after moving its
+// location to the tag spool.
+func (r *Runner) replace(ctx context.Context, a Action, stock []MSpool) error {
+	if stock == nil {
+		var err error
+		if stock, err = r.Materials.Stock(ctx); err != nil {
+			return err
+		}
+	}
+
+	// as a merge does: the location only where the tag spool has none
+	hand, _ := spoolIn(stock, a.Materials)
+	if tag, ok := spoolIn(stock, a.Into); hand.LocationID != nil && ok && tag.LocationID == nil {
+		if err := r.Materials.Patch(ctx, a.Into, Patch{LocationID: hand.LocationID}); err != nil {
+			return fmt.Errorf("move spool %d to its twin's place: %w", a.Into, err)
+		}
+	}
+
+	archived, reason, note := true, "other", ReplacedNote
+	if err := r.Materials.Patch(ctx, a.Materials, Patch{Archived: &archived, Reason: &reason, ReasonNote: &note}); err != nil {
+		return fmt.Errorf("archive spool %d: %w", a.Materials, err)
+	}
+
+	return nil
+}
+
+func spoolIn(stock []MSpool, id int64) (MSpool, bool) {
+	for _, m := range stock {
+		if m.ID == id {
+			return m, true
+		}
+	}
+
+	return MSpool{}, false
 }

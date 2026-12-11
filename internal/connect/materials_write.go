@@ -36,6 +36,7 @@ const (
 	CodeNotFound      = "materials/NOT_FOUND"
 	CodeMergeRefused  = "materials/MERGE_REFUSED"
 	CodeSpoolAssigned = "materials/SPOOL_ASSIGNED"
+	CodeSpoolArchived = "materials/SPOOL_ARCHIVED"
 )
 
 // RefusedWith reports whether err is Materials refusing with code.
@@ -197,7 +198,7 @@ func (m Materials) Patch(ctx context.Context, id int64, p twins.Patch) error {
 		body["remaining_weight_g"] = *p.Remaining
 	}
 
-	return m.send(ctx, http.MethodPatch, "/spools/"+strconv.FormatInt(id, 10), body, nil)
+	return onTool(m.send(ctx, http.MethodPatch, "/spools/"+strconv.FormatInt(id, 10), body, nil))
 }
 
 // Custom makes a custom material, which only this module sees in Materials'
@@ -224,8 +225,23 @@ func (m Materials) Custom(ctx context.Context, c twins.Custom) (string, error) {
 }
 
 // Merge folds spool id into the printer spool into (POST /spools/{id}/merge).
+// A refused merge is twins.ErrMergeRefused, a spool on a tool twins.ErrOnTool.
 func (m Materials) Merge(ctx context.Context, id, into int64) error {
-	return m.send(ctx, http.MethodPost, "/spools/"+strconv.FormatInt(id, 10)+"/merge", map[string]any{"into": into}, nil)
+	return onTool(m.send(ctx, http.MethodPost, "/spools/"+strconv.FormatInt(id, 10)+"/merge", map[string]any{"into": into}, nil))
+}
+
+// onTool marks Materials' refusals the runner waits out or works around.
+func onTool(err error) error {
+	switch {
+	case RefusedWith(err, CodeSpoolAssigned):
+		return fmt.Errorf("%w: %w", twins.ErrOnTool, err)
+	case RefusedWith(err, CodeMergeRefused):
+		return fmt.Errorf("%w: %w", twins.ErrMergeRefused, err)
+	case RefusedWith(err, CodeSpoolArchived):
+		return fmt.Errorf("%w: %w", twins.ErrArchived, err)
+	}
+
+	return err
 }
 
 // GTIN is a catalogue package's GTIN (GET /materials/{uuid}), empty when it

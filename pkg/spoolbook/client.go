@@ -416,6 +416,54 @@ type CreateFields struct {
 	EmptyWeight *float64 `json:"empty_weight,omitempty"`
 }
 
+// MaxCreate is the most spools one create request carries.
+const MaxCreate = 50
+
+// CreateSpool is one spool to create. Key is the bridge's id for the source
+// spool: the same key in the same library answers the spool already made.
+type CreateSpool struct {
+	Key       string       `json:"key"`
+	Target    CreateTarget `json:"target"`
+	Remaining *float64     `json:"remaining,omitempty"`
+	Tag       string       `json:"tag,omitempty"`
+	Location  string       `json:"location,omitempty"`
+}
+
+// Created is what spoolbook did with one CreateSpool: its path, or why not.
+type Created struct {
+	Key     string `json:"key"`
+	Path    string `json:"path,omitempty"`
+	Created bool   `json:"created,omitempty"`
+	Error   *struct {
+		Code  string `json:"code"`
+		Title string `json:"title"`
+	} `json:"error,omitempty"`
+}
+
+// CreateResult answers a create request.
+type CreateResult struct {
+	Revision int       `json:"revision"`
+	Spools   []Created `json:"spools"`
+}
+
+// maxCreateAnswer bounds a create answer.
+const maxCreateAnswer = 1 << 20
+
+// Create makes up to MaxCreate spools in one request
+// (POST /api/libraries/<library>/spools). A failure is an *Error, classed as
+// Send's are; one spool spoolbook refuses comes back in its Created.
+func (c *Client) Create(ctx context.Context, spools []CreateSpool) (CreateResult, error) {
+	if len(spools) == 0 || len(spools) > MaxCreate {
+		return CreateResult{}, &Error{Class: Permanent, Err: fmt.Errorf("create %d spools: send 1 to %d", len(spools), MaxCreate)}
+	}
+
+	var out CreateResult
+	err := c.do(ctx, http.MethodPost, c.base.JoinPath("api", "libraries", c.library, "spools"),
+		map[string]any{"spools": spools}, maxCreateAnswer, &out)
+
+	return out, err
+}
+
 // MaxLibraryBytes bounds a library answer.
 const MaxLibraryBytes = 8 << 20
 
@@ -450,9 +498,30 @@ func (c *Client) Library(ctx context.Context, since int) (Library, error) {
 
 // get reads one JSON answer into out.
 func (c *Client) get(ctx context.Context, target *url.URL, limit int64, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	return c.do(ctx, http.MethodGet, target, nil, limit, out)
+}
+
+// do sends one request, with body as JSON when it isn't nil, and reads a 200
+// answer into out.
+func (c *Client) do(ctx context.Context, method string, target *url.URL, body any, limit int64, out any) error {
+	var reader io.Reader
+
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return &Error{Class: Permanent, Err: err}
+		}
+
+		reader = bytes.NewReader(raw)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
 	if err != nil {
 		return &Error{Class: Permanent, Err: err}
+	}
+
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.token)

@@ -140,6 +140,9 @@ type Bridge struct {
 	Names Names
 	// Wake is poked when something is queued. Optional.
 	Wake func()
+	// NewSpool is poked when Materials reports a spool with no link, which
+	// may want a twin. Optional; it must not block.
+	NewSpool func()
 
 	toolsLogged sync.Map
 	namesLogged sync.Map
@@ -219,6 +222,10 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 
 	link, err := b.Links.Get(ctx, ev.SpoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
+		if b.NewSpool != nil {
+			b.NewSpool()
+		}
+
 		return nil
 	}
 

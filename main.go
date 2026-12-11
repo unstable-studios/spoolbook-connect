@@ -125,6 +125,7 @@ func run() error {
 	runner := &twins.Runner{
 		KV: kv, Links: b.Links, Materials: materials, Relinked: b.Relinked, GTIN: materials.GTIN, Log: log,
 	}
+	b.NewSpool = poke
 
 	var once sync.Once
 
@@ -160,6 +161,7 @@ func run() error {
 			log.Info("sending to spoolbook", "host", client.Host(), "library", held.Library)
 
 			routes.SetLibrary(client)
+			runner.Spoolbook = client
 
 			go setup.Probe(ctx, client, routes.SetSetup, routes.SetLibraryName, log, setup.DefaultWaits)
 
