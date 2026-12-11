@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Builds on spoolbook-connect#37 (`feat/not-configured-state`): branch from it, PR base is that branch until it merges.
+- Builds on spoolbook-connect#37, merged to `main`: branch from `main`.
 - Never log or return the token in an error or a route body (CLAUDE.md).
 - No backwards compatibility: delete `page.html`, `GET /page`, `POST /page` and `render`; replace `Client.Check` and its `_check/_check/_check` probe with `Client.Self`; update every caller, the README, CLAUDE.md and `openapi.json`.
 - Every text a person reads in the bundle is a key in `ui/src/locales/en.json`, read with `host.t`; copy follows `unst:ui-copy`. US English.
@@ -124,6 +124,6 @@ function bridgeLibrary(lib: Library, revision: number): BridgeLibrary
 
 ### Task 8: end to end and PR
 
-- [ ] `sh e2e/run.sh` against Connect's demo with the release installed: the sidebar shows spoolbook, the Settings page shows Connection first, a link made from the page reaches the fake spoolbook. Screenshots at 1280 and 390 px, light and dark, attached to the PR.
+- [ ] `sh e2e/run.sh` against Connect's demo with the release installed: the sidebar shows spoolbook, the Connection tab is listed and opens, a link made from the page reaches the fake spoolbook. Screenshots at 1280 and 390 px, light and dark, attached to the PR.
 - [ ] `unst:reviewer` and `unst:ux-reviewer` passes over the diff; fix or answer each finding.
-- [ ] PR with base `feat/not-configured-state`: `Closes #39`, `Closes #40`, `Closes #41`, `Closes #42`; note the echo-core check (does a config-declared instance need `service.assets`).
+- [ ] PR with base `main`: `Closes #39`, `Closes #40`, `Closes #41`, `Closes #42`; note the echo-core check (does a config-declared instance need `service.assets`).

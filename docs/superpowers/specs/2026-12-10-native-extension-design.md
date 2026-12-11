@@ -62,7 +62,8 @@ Prusa Connect Local v0.1.0-beta.3 (`prusa3d/prusa-connect` at tag `v0.1.0-beta.3
 - **UI contract.** A module declares `ui: {entry, library, contributes}` in `module.yaml` and ships
   a Svelte bundle built against `@prusa/connect-ui`. Slots include `pages` (sidebar entry, route
   `/m/<namespace>/<path>`, icon from `MODULE_ICONS`, which has `spool`), `settings` (tabs on the
-  module's page under Settings, Extensions, drawn before the core's own tabs), `device_section`
+  module's page under Settings, Extensions; the core's Settings tab, the options form, comes first
+  when a module declares options, then the module's tabs, then the core's others), `device_section`
   (foot of a printer's Status tab), `device_card`, `device_tab`, `cards` (dashboard), `job_section`.
   A registration not declared in `contributes` makes the app drop the module.
   (`docs/src/content/docs/writing-a-module.md`, "Giving a module a page", "Where each contribution
@@ -128,11 +129,13 @@ Sidebar ─ spoolbook (icon: spool)            page path: spools
              What needs a decision is on top. The first-connect review is this page's first state.
 
 Settings › Extensions › spoolbook
-  ├─ Connection (first tab)   Connect to spoolbook / library name / last sent / updates waiting /
-  │                           a refusal from spoolbook in words / Disconnect
-  ├─ Matching                 how matching works, whether spoolbook's OPT cross-reference is
-  │                           present, the count of spools that need a decision (links to Spools)
-  └─ Connect's own tabs       Settings (options), Log, Permissions, …
+  ├─ Settings (options)       the core's form, first because the module declares options
+  ├─ Connection               Connect to spoolbook / library name / last sent / updates waiting /
+  │                           a refusal from spoolbook in words / Disconnect. Until phase 3 it
+  │                           also lists the matching order (phase 1 folded Matching in here)
+  ├─ Matching (phase 3)       its settings, the count of spools that need a decision (links to
+  │                           Spools)
+  └─ Connect's other tabs     Log, Permissions, …
 
 Printer page › Status tab
   └─ spoolbook (device_section)   each tool: its spool, amount left, a link to it in spoolbook
@@ -143,7 +146,7 @@ Printer page › Status tab
 ```yaml
 ui:
   entry: ui/index.js
-  library: ">=0.1.0 <1.0.0"     # the builder pins this to what beta.3 ships
+  library: '>=0.0.1 <1.0.0'     # what every upstream extension declares
   contributes:
     pages:
       - path: spools
@@ -152,15 +155,16 @@ ui:
     settings:
       - id: connection
         title: Connection
-      - id: matching
-        title: Matching
+      # matching: phase 3, when it has settings
     device_section:             # phase 4
       - id: tools
         title: spoolbook
 ```
 
-The Go-rendered `/page` (`internal/connect/page.html`, `GET/POST /page`, the form-token routes)
-is deleted when the Spools page replaces it. No aliases.
+The Go-rendered `/page` (`internal/connect/page.html`, `GET/POST /page`) is deleted when the
+Spools page replaces it. No aliases. The `/token` guard on link writes stays: the session is a
+cookie, and Connect passes a module no header to check another site against. Every new
+state-changing route (pairing, Disconnect, Apply) takes the same guard.
 
 **Look.** Only `@prusa/connect-ui/primitives` (SettingsPane, Alert, Button, CopyField, tables,
 selects as Materials and buddy3d use them) and the theme's utilities. Patterns to copy: Materials'
@@ -184,16 +188,38 @@ EasyPrint's settings pane, buddy3d's how-to tab. Copy follows `unst:ui-copy`.
    server), the library ID, and the library's name. The tab, polling the module's
    `GET /pairing`, turns into the connected state.
 4. The token and library ID are stored in the module's record store (`pairing` key), never
-   returned by any route. Disconnect deletes them and revokes the token in spoolbook
-   (`DELETE /api/libraries/:id/tokens/self`).
+   returned by any route. The record store isn't encrypted: the token sits there in plain text,
+   as Connect's other module secrets do. Disconnect revokes the token in spoolbook
+   (`DELETE /api/libraries/:id/tokens/self`), then deletes it. When the revoke can't reach
+   spoolbook, the module keeps a pending revoke and retries it, and the tab says the token is
+   still live in spoolbook until then.
+
+**Against remote phishing (RFC 8628 §5.4).** Anyone can start a pairing with any server name
+and send a person the approve link, so:
+
+- The approve page never takes the code from the link alone: the person types the code shown on
+  their Connection tab, or compares it with one the page shows beside it. `verification_uri`
+  only, not `verification_uri_complete`.
+- The page says the request didn't start in this browser, where it came from (IP, rough place)
+  and how old it is.
+- A code lives 10 minutes and is used once. Approving replaces nothing silently: when the library
+  already has a paired server, replacing it is a second, explicit confirmation naming it.
+
+**Limits on the routes that carry no token** (`POST /api/pair`, `POST /api/pair/token`,
+`/app/pair`): a per-IP limit on starting a pairing, a cap on pending pairings, polling at the
+answered interval with `slow_down` (RFC 8628 §3.5), and a lockout after failed codes. User codes
+are 8 characters from a 20-letter alphabet without look-alikes. The install ID a server sends is
+its own claim: it names the pairing, it proves nothing.
 
 The `token`, `library` and `spoolbook_url` options stay, for an operator who sets them in
 config. If `token` or `library` is set, the options win and the Connection tab says the operator
 set them (no Connect button). `spoolbook_url` is also where pairing goes.
 
 Status on the Connection tab comes from #37's setup check, moved onto a real route:
-`GET /api/libraries/:id/token` in spoolbook answers the library's name and the token's role
-(401 when refused), replacing #37's `_check/_check/_check` probe.
+`GET /api/libraries/:id/token` in spoolbook answers `{library: {id, name}, token: {id, name}}`
+(401 when refused), replacing #37's `_check/_check/_check` probe. Tokens act as their maker and
+have no role; once scopes exist (phase 3, spoolbook#575) it also answers the token's `scope`,
+which is how the module learns whether it may list or create.
 
 ### 3. The OPT cross-reference in spoolbook
 
@@ -302,7 +328,7 @@ matching calls.
 - `ui/` in this repo: Svelte 5 + Vite, the same layout as Materials' `ui/` (index.ts registering
   `pages`/`settings`/`device_section`, `locales/en.json`, `styles.css` with the four directives).
 - The `@prusa` packages come from a prusa-connect checkout at the tag the module targets
-  (`v0.1.0-beta.3`), mapped with pnpm overrides; CI clones it. Renovate tracks the tag.
+  (`v0.1.0-beta.3`), mapped with pnpm overrides; CI clones it, pinned by commit (see the review notes below).
 - `scripts/release.sh` builds the bundle into the release beside the binaries, and the release
   tarball carries `ui/index.js`. echo-core's playbook may need a matching change if Connect wants
   `service.assets` declared for a local module (check when phase 1 deploys).
@@ -313,7 +339,7 @@ matching calls.
 
 1. **Native shell.** The bundle, Connection tab (status from #37's setup check, the options still
    the way in), Spools page with today's linking done with searchable pickers instead of typed
-   paths, Matching tab (text only), `/page` deleted, build and release carry the bundle.
+   paths, the matching order on the Connection tab, `/page` deleted, build and release carry the bundle.
 2. **spoolbook groundwork** (spoolbook repo). Token self route, list route, create route, OPT
    cross-reference in the catalog and the library schema, pairing endpoints and page.
 3. **Pairing and twins.** Connect to spoolbook, Disconnect, the matching ladder, automatic twins
@@ -343,6 +369,39 @@ a way for a module to report a status condition on the Extensions page.
   (update, list, create); tokens made by hand under Manage libraries keep update only unless the
   person picks `bridge` when creating one. Existing tokens are update only, so nothing gains power
   silently.
+
+## After the design review (2026-12-10)
+
+An `unst:reviewer` pass over this document found the points below. The pairing points are in
+section 2 above. These are still open:
+
+- **Token scope ships with the list route (Mike's call).** Phase 1 lets every existing library
+  token read the whole library through `GET /api/libraries/:id/spools` (spoolbook#580), which
+  breaks "nothing gains power silently" above. Either the scope column (spoolbook#575) moves into
+  phase 1 with the list route, so existing tokens stay update-only and a list needs `bridge`, or
+  update tokens may read their library and this document says so.
+- **Merging a hand twin into a tag-read spool is often refused.** Materials refuses a merge of
+  anything but a manual spool into a printer spool of the same material
+  (`materials/MERGE_REFUSED`), and a manual spool on a tool (`materials/SPOOL_ASSIGNED`). A twin
+  made from a custom material never has the tag spool's catalogue material. Before phase 3: when
+  the merge is refused, link the tag spool, archive the old twin with a reason, and carry its
+  notes and place over.
+- **Creating spools in Materials has no idempotency key.** `POST /spools` answers only `ids`. A
+  crash after Materials commits and before the ids are stored makes a second spool on retry.
+  Before phase 3: the create writes a marker (the spoolbook path) in `notes` and a retry looks
+  for it with `GET /spools` before sending again.
+- **Custom materials belong to whoever made them.** Materials keeps a custom material only its
+  caller sees. Twins made as `sink:<instance>` would sit on materials people can't see, and an
+  Apply run as the person makes materials the module can't add spools to later. Pick one owner
+  before phase 3.
+- **The GTIN rung needs a catalogue read.** A Materials spool has `package_uuid`, not a GTIN:
+  rule 2 reads it through `GET /materials/{uuid}` (a public read).
+- **Reads share the token's write budget.** spoolbook#580 counts list reads against the same 30
+  a minute as updates. Phase 1's one-minute cache stays well inside; phase 3's polling, page
+  reads and creates may need a separate read budget.
+- **The prusa-connect pin is bumped by hand.** `scripts/ui-deps.sh` pins the tag and its commit
+  together and refuses any other commit; Renovate needs a custom manager for both, or the bump
+  stays manual.
 
 ## Left to the builder
 
