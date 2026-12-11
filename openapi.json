@@ -654,6 +654,227 @@
         },
         "description": "The last apply: running or done, how many of its actions are made, and each one that failed with the reason."
       }
+    },
+    "/pairing": {
+      "get": {
+        "operationId": "read-pairing",
+        "summary": "Pairing with a spoolbook library",
+        "description": "Whether the module is paired, the code to enter while pairing, or that Settings hold a token.",
+        "responses": {
+          "200": {
+            "description": "The pairing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pairing"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "start-pairing",
+        "summary": "Start pairing",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Asks spoolbook for a code to enter there, and polls for the token until it's approved or the code expires. A code already pending is replaced.",
+        "responses": {
+          "200": {
+            "description": "The code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pairing"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/settings: a library token is entered in Settings.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancel-pairing",
+        "summary": "Cancel a pending code",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Stops polling for the pending code's token.",
+        "responses": {
+          "204": {
+            "description": "Canceled."
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/disconnect": {
+      "post": {
+        "operationId": "disconnect",
+        "summary": "Disconnect from the paired library",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Stops sending, forgets the pairing, and deletes its token in spoolbook (retried until spoolbook answers). Links stay.",
+        "responses": {
+          "204": {
+            "description": "Disconnected."
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/settings or /not-paired: the token is entered in Settings, or nothing is paired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/store or /spoolbook: the store or spoolbook can't be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "spoolbook-connect/starting: the module is starting.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1227,6 +1448,55 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "Pairing": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "description": "Where pairing with a spoolbook library stands. Never the token or the device code.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "paired",
+              "settings"
+            ],
+            "description": "settings: a token is entered in Settings, which wins."
+          },
+          "host": {
+            "type": "string",
+            "description": "The spoolbook host."
+          },
+          "user_code": {
+            "type": "string",
+            "description": "The code to enter in spoolbook, XXXX-XXXX, while pending."
+          },
+          "verification_uri": {
+            "type": "string",
+            "description": "Where to enter it."
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "library": {
+            "type": "string"
+          },
+          "library_name": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "string",
+            "enum": [
+              "expired",
+              "denied"
+            ],
+            "description": "Why the last code gave no token."
           }
         }
       }

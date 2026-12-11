@@ -16,6 +16,7 @@
 
   import { apiOn, type Status } from '../api';
   import { heldHost } from '../host';
+  import PairingSection from './pairing.svelte';
 
   const host = heldHost();
   const t = host.t;
@@ -109,7 +110,6 @@
         <AlertTitle>{t('spoolbook.connection.setUp.title')}</AlertTitle>
         <AlertDescription>
           <p>{status.setup}</p>
-          <p>{t('spoolbook.connection.setUp.where')}</p>
         </AlertDescription>
       </Alert>
     {/if}
@@ -128,6 +128,8 @@
       </Alert>
     {/if}
 
+    <PairingSection {routes} onChange={() => void read()} />
+
     {#if !unread}
       <div data-part="facts" aria-busy={status === undefined}>
         <KeyValueList {rows} />
@@ -142,6 +144,7 @@
       <ol class="text-body ms-5 list-decimal space-y-1">
         <li>{t('spoolbook.connection.matching.tag')}</li>
         <li>{t('spoolbook.connection.matching.material')}</li>
+        <li>{t('spoolbook.connection.matching.barcode')}</li>
         <li>{t('spoolbook.connection.matching.name')}</li>
       </ol>
       <div>

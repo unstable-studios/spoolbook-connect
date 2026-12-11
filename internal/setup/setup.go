@@ -19,6 +19,7 @@ import (
 // The messages a person sees. Settings labels each option by its key:
 // token is "Token", library "Library", spoolbook_url "Spoolbook url".
 const (
+	NotPaired        = "Pair with a spoolbook library on the Connection tab. Nothing is sent until then."
 	NoTokenNoLibrary = "Enter a library token and the library ID in Settings. Nothing is sent until then."
 	NoToken          = "Enter a library token in Settings. Nothing is sent until then."
 	NoLibrary        = "Enter the library ID in Settings. Nothing is sent until then."

@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
 	"github.com/unstable-studios/spoolbook-connect/internal/connect"
+	"github.com/unstable-studios/spoolbook-connect/internal/pairing"
 	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/internal/twins"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
@@ -147,42 +149,69 @@ func run() error {
 			Serves:   []wirerpc.Method{wirerpc.MethodConfigure},
 		}, openAPI)
 	}
-	// token and library are optional in module.yaml, so a fresh install
-	// starts and says what to enter (on its Connection tab and in GET /status), rather
-	// than failing with the reason only in the host's log. Without them only
-	// the conversion of stored records runs. With them, a check with
-	// spoolbook says on the Connection tab whether it takes them, and delivery runs as
-	// before: a refused token pauses the outbox.
+	// token and library are optional in module.yaml: a fresh install starts
+	// and pairs from its Connection tab, or takes a token entered in
+	// Settings. Settings win when both are entered. Without either, only the
+	// conversion of stored records runs, and the Connection tab and
+	// GET /status say what to do. A session (delivery, the token check,
+	// twins) runs while connected; disconnecting stops it.
+	sess := &session{
+		ctx: ctx, routes: routes, runner: runner, log: log,
+		run: func(sctx context.Context, client *spoolbook.Client, settings string) {
+			go deliver(sctx, b.Outbox, client, settings, wake, log)
+			go twin(sctx, runner, routes, nudge, log)
+		},
+	}
+
 	serves[wirerpc.MethodConfigure] = wirerpc.Configure(func(_ context.Context, held Settings) error {
 		// plugin.configure comes once, before any other call
 		once.Do(func() {
+			fromSettings := strings.TrimSpace(held.Token) != "" || strings.TrimSpace(held.Library) != ""
+
+			pair := &pairing.Manager{
+				KV: kv, URL: held.SpoolbookURL, FromSettings: fromSettings, Log: log,
+				Connect: func(p pairing.Paired) {
+					client, why := setup.Client(p.URL, p.Token, p.Library)
+					if why != "" {
+						routes.SetSetup(why)
+						return
+					}
+
+					sess.start(client, bridgekit.SettingsHash(p.URL, p.Library, p.Token))
+				},
+				Disconnect: func() { sess.stop(setup.NotPaired) },
+			}
+			routes.Pairing = pair
+
+			// conversion first; the event stream and settles once it's done,
+			// whether or not anything is connected yet
+			go begin(ctx, kv, log, b.Links, b.Outbox, routes.SetConverting, func() {
+				go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
+				go settles(ctx, b)
+				sess.ready()
+			})
+
+			if !fromSettings {
+				routes.SetSetup(setup.NotPaired)
+
+				if err := pair.Resume(ctx); err != nil {
+					log.Warn("could not read the pairing", "error", err)
+				}
+
+				return
+			}
+
+			_ = pair.Resume(ctx) // a revoke left from an earlier pairing
+
 			client, why := setup.Client(held.SpoolbookURL, held.Token, held.Library)
 			if why != "" {
 				routes.SetSetup(why)
 				log.Warn("not sending to spoolbook until the settings are fixed", "why", why)
 
-				// the links routes still write: convert what an older release stored
-				go begin(ctx, kv, log, b.Links, b.Outbox, routes.SetConverting, func() {})
-
 				return
 			}
 
-			routes.SetHost(client.Host())
-			log.Info("sending to spoolbook", "host", client.Host(), "library", held.Library)
-
-			routes.SetLibrary(client)
-			runner.Spoolbook = client
-
-			go setup.Probe(ctx, client, routes.SetSetup, routes.SetLibraryName, log, setup.DefaultWaits)
-
-			settings := bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token)
-
-			go begin(ctx, kv, log, b.Links, b.Outbox, routes.SetConverting, func() {
-				go follow(ctx, conn, &connect.Dispatcher{Handler: b, KV: kv, Log: log}, log)
-				go deliver(ctx, b.Outbox, client, settings, wake, log)
-				go settles(ctx, b)
-				go twin(ctx, runner, routes, nudge, log)
-			})
+			sess.start(client, bridgekit.SettingsHash(held.SpoolbookURL, held.Library, held.Token))
 		})
 
 		return nil
@@ -375,3 +404,77 @@ type stdio struct{}
 func (stdio) Read(p []byte) (int, error)  { return os.Stdin.Read(p) }
 func (stdio) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
 func (stdio) Close() error                { return os.Stdin.Close() }
+
+// session is what runs while connected to a library: delivery, the token
+// check and twins. It starts once the stored records are converted, and a
+// disconnect stops it.
+type session struct {
+	ctx    context.Context
+	routes *connect.Routes
+	runner *twins.Runner
+	log    *slog.Logger
+	run    func(ctx context.Context, client *spoolbook.Client, settings string)
+
+	mu        sync.Mutex
+	converted bool
+	cancel    context.CancelFunc
+	waiting   func()
+}
+
+// start connects: the routes read the library, and once the records are
+// converted, delivery and twins run.
+func (s *session) start(client *spoolbook.Client, settings string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cancel != nil {
+		s.cancel()
+	}
+
+	sctx, cancel := context.WithCancel(s.ctx)
+	s.cancel = cancel
+
+	s.routes.SetSetup("")
+	s.routes.SetHost(client.Host())
+	s.routes.SetLibrary(client)
+	s.runner.Use(client)
+	s.log.Info("sending to spoolbook", "host", client.Host())
+
+	go setup.Probe(sctx, client, s.routes.SetSetup, s.routes.SetLibraryName, s.log, setup.DefaultWaits)
+
+	run := func() { s.run(sctx, client, settings) }
+	if s.converted {
+		run()
+	} else {
+		s.waiting = run
+	}
+}
+
+// stop disconnects, and says why on the Connection tab.
+func (s *session) stop(why string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+
+	s.waiting = nil
+	s.routes.SetLibrary(nil)
+	s.runner.Use(nil)
+	s.routes.SetSetup(why)
+	s.log.Info("disconnected from spoolbook")
+}
+
+// ready marks the records converted, and runs a session waiting on it.
+func (s *session) ready() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.converted = true
+	if s.waiting != nil {
+		s.waiting()
+		s.waiting = nil
+	}
+}

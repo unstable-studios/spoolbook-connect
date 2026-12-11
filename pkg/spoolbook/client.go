@@ -274,7 +274,10 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 		return Result{}, &Error{Class: Permanent, Err: err}
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "spoolbook-connect")
@@ -526,7 +529,10 @@ func (c *Client) do(ctx context.Context, method string, target *url.URL, body an
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "spoolbook-connect")
 
@@ -539,6 +545,10 @@ func (c *Client) do(ctx context.Context, method string, target *url.URL, body an
 	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return &Error{Class: Retry, Status: res.StatusCode, Err: redact(err, c.token)}
+	}
+
+	if res.StatusCode == http.StatusNoContent && out == nil {
+		return nil
 	}
 
 	if res.StatusCode == http.StatusOK {

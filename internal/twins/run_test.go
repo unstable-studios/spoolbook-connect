@@ -355,7 +355,7 @@ func TestAddToSpoolbookSendsBatchesAndLinks(t *testing.T) {
 	plan.Groups = []Group{g}
 	sb := &fakeSpoolbook{refuse: map[string]bool{"materials/u-7": true}}
 	r, links := runner(&fakeMaterials{stock: stock})
-	r.Spoolbook = sb
+	r.Use(sb)
 
 	rep := r.Run(context.Background(), plan, stock, nil)
 
