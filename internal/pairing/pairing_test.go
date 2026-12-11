@@ -304,7 +304,12 @@ func TestUnpairStopsAndRevokesOnceSpoolbookAnswers(t *testing.T) {
 		t.Fatal("the pairing is kept")
 	}
 
-	<-waiting // spoolbook was down: it waits, then spoolbook is back
+	select { // spoolbook was down: it waits, then spoolbook is back
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("never waited")
+	}
+
 	f.down.Store(false)
 	close(back)
 
