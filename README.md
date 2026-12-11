@@ -197,8 +197,11 @@ or later, Node 22 and pnpm 11).
    color, the ones still to link first, and you can link or unlink any
    spool by hand: pick each one's Spoolbook spool from the list beside it.
    Spools of the same brand and a near color come first, and spools already
-   linked or used up are left out. A link whose Spoolbook spool was merged
-   or renamed says where it went. The same is available as JSON:
+   linked or used up are left out. When no Spoolbook spool is free,
+   **Create in Spoolbook** adds that one spool as a sync would (the color it
+   matched, or what Materials knows of it) and links it. A link whose
+   Spoolbook spool was merged or renamed says where it went. The same is
+   available as JSON:
 
    ```sh
    M=http://prusa-connect.local:8080/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect
@@ -209,6 +212,7 @@ or later, Node 22 and pnpm 11).
    curl -H "$A" -H 'Content-Type: application/json' -X PUT "$M/links/12?token=$T" \
      -d '{"brand":"prusament","filament":"pla-galaxy-black","spool":"a1b2"}'
    curl -H "$A" -X DELETE "$M/links/12?token=$T"
+   curl -H "$A" -H 'Content-Type: application/json' -X POST "$M/spools/12/create?token=$T" -d '{}'
    curl -H "$A" $M/plan
    curl -H "$A" -H 'Content-Type: application/json' -X POST "$M/plan/apply?token=$T" -d '{}'
    curl -H "$A" $M/plan/job
