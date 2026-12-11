@@ -212,6 +212,10 @@
                       "items": {
                         "$ref": "#/components/schemas/LibraryRow"
                       }
+                    },
+                    "stale": {
+                      "type": "boolean",
+                      "description": "Set when spoolbook didn't answer the last read: this is the library as it was read before."
                     }
                   }
                 }

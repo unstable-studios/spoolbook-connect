@@ -39,7 +39,8 @@ type Routes struct {
 	// Relinked runs after a link changed, with the link before (nil for
 	// none), to move what spoolbook marks on a printer. Optional.
 	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
-	// Log is where a failed Relinked goes; slog's default when nil.
+	// Log is where a failed Relinked and a failed library read go; slog's
+	// default when nil.
 	Log    *slog.Logger
 	Spools SpoolLister
 	// KV keeps the key the page's form tokens are made with.
@@ -393,12 +394,7 @@ func (rt *Routes) relinked(ctx context.Context, id int64, before *bridgekit.Link
 	}
 
 	if err := rt.Relinked(ctx, id, before); err != nil {
-		log := rt.Log
-		if log == nil {
-			log = slog.Default()
-		}
-
-		log.Warn("could not move the spool's printer mark in spoolbook", "spool", id, "error", err)
+		rt.log().Warn("could not move the spool's printer mark in spoolbook", "spool", id, "error", err)
 	}
 }
 
@@ -502,4 +498,13 @@ func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
 	}
 
 	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Library: rt.libraryName(), Setup: rt.Setup(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
+}
+
+// log is Log, or slog's default when it's nil.
+func (rt *Routes) log() *slog.Logger {
+	if rt.Log == nil {
+		return slog.Default()
+	}
+
+	return rt.Log
 }

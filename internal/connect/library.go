@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
@@ -19,6 +20,10 @@ type LibraryReader interface {
 // LibraryFresh is how long a library read answers GET /library before it is
 // read again.
 const LibraryFresh = time.Minute
+
+// LibraryRetry is how long after a failed read GET /library answers from what
+// it has rather than asking spoolbook again.
+const LibraryRetry = 15 * time.Second
 
 // LibraryName is the library spoolbook says the token belongs to.
 type LibraryName struct {
@@ -48,15 +53,26 @@ type LibraryRow struct {
 type LibraryAnswer struct {
 	Revision int          `json:"revision"`
 	Rows     []LibraryRow `json:"rows"`
+	// Stale is set when spoolbook didn't answer the last read, and this is
+	// the library as it was read before.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // libraryCache holds the last library read.
+//
+// mu guards the fields and is never held across a request to spoolbook, so
+// GET /spools and GET /status don't wait on a slow spoolbook. fetching lets
+// one read go to spoolbook at a time; the others wait for it and take what
+// it read.
 type libraryCache struct {
-	mu     sync.Mutex
-	reader LibraryReader
-	lib    *spoolbook.Library
-	read   time.Time
-	name   *LibraryName
+	mu       sync.Mutex
+	fetching sync.Mutex
+	reader   LibraryReader
+	lib      *spoolbook.Library
+	read     time.Time
+	failed   time.Time
+	err      error
+	name     *LibraryName
 }
 
 // SetLibrary sets where the library is read from, once the settings are
@@ -65,7 +81,8 @@ func (rt *Routes) SetLibrary(r LibraryReader) {
 	rt.lib.mu.Lock()
 	defer rt.lib.mu.Unlock()
 
-	rt.lib.reader, rt.lib.lib = r, nil
+	rt.lib.reader, rt.lib.lib, rt.lib.err = r, nil, nil
+	rt.lib.read, rt.lib.failed = time.Time{}, time.Time{}
 }
 
 // SetLibraryName sets the library spoolbook named for the token, shown in the
@@ -84,37 +101,78 @@ func (rt *Routes) libraryName() *LibraryName {
 	return rt.lib.name
 }
 
-// readLibrary answers the library, read again once LibraryFresh is up. A
-// read that fails answers the error; the last library is kept for the moves.
-func (rt *Routes) readLibrary(ctx context.Context) (*spoolbook.Library, error) {
+// readLibrary answers the library, read again once LibraryFresh is up. When
+// spoolbook doesn't answer, it answers the last library read with stale set,
+// and asks spoolbook again only after LibraryRetry; with no library read yet,
+// the error.
+func (rt *Routes) readLibrary(ctx context.Context) (lib *spoolbook.Library, stale bool, err error) {
+	cached := func() (*spoolbook.Library, bool, error, bool) {
+		rt.lib.mu.Lock()
+		defer rt.lib.mu.Unlock()
+
+		switch {
+		case rt.lib.reader == nil:
+			return nil, false, errNotSetUp, true
+		case rt.lib.lib != nil && rt.now().Sub(rt.lib.read) < LibraryFresh:
+			return rt.lib.lib, false, nil, true
+		case rt.lib.err != nil && rt.now().Sub(rt.lib.failed) < LibraryRetry:
+			if rt.lib.lib != nil {
+				return rt.lib.lib, true, nil, true
+			}
+
+			return nil, false, rt.lib.err, true
+		}
+
+		return nil, false, nil, false
+	}
+
+	if lib, stale, err, done := cached(); done {
+		return lib, stale, err
+	}
+
+	rt.lib.fetching.Lock()
+	defer rt.lib.fetching.Unlock()
+
+	// another request may have read it while this one waited
+	if lib, stale, err, done := cached(); done {
+		return lib, stale, err
+	}
+
 	rt.lib.mu.Lock()
-	defer rt.lib.mu.Unlock()
-
-	if rt.lib.reader == nil {
-		return nil, errNotSetUp
-	}
-
-	if rt.lib.lib != nil && rt.now().Sub(rt.lib.read) < LibraryFresh {
-		return rt.lib.lib, nil
-	}
-
-	since := 0
+	reader, since := rt.lib.reader, 0
 	if rt.lib.lib != nil {
 		since = rt.lib.lib.Revision
 	}
+	rt.lib.mu.Unlock()
 
-	got, err := rt.lib.reader.Library(ctx, since)
+	got, err := reader.Library(ctx, since)
+
+	rt.lib.mu.Lock()
+	defer rt.lib.mu.Unlock()
+
+	if rt.lib.reader != reader {
+		// the settings changed while it was out: this read is of another library
+		return nil, false, errNotSetUp
+	}
+
 	if err != nil {
-		return nil, err
+		rt.lib.err, rt.lib.failed = err, rt.now()
+		rt.log().Warn("can't read the library from spoolbook", "error", err)
+
+		if rt.lib.lib != nil {
+			return rt.lib.lib, true, nil
+		}
+
+		return nil, false, err
 	}
 
 	if !got.Unchanged || rt.lib.lib == nil {
 		rt.lib.lib = &got
 	}
 
-	rt.lib.read = rt.now()
+	rt.lib.read, rt.lib.err = rt.now(), nil
 
-	return rt.lib.lib, nil
+	return rt.lib.lib, false, nil
 }
 
 // movesNow maps a retired spool path to where it is, from the last library
@@ -186,18 +244,20 @@ func cutFilament(id string) (string, string, bool) {
 func (rt *Routes) library(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 
-	if why := rt.Setup(); why != "" {
+	// spoolbook down while the token is checked isn't a setting to fix: the
+	// read below says it's down
+	if why := rt.Setup(); why != "" && why != setup.Unreachable {
 		refuse(w, http.StatusConflict, "not-set-up", why)
 		return
 	}
 
-	lib, err := rt.readLibrary(r.Context())
+	lib, stale, err := rt.readLibrary(r.Context())
 	switch {
 	case err == errNotSetUp:
 		refuse(w, http.StatusConflict, "not-set-up", "Enter a library token and the library ID in Settings.")
 	case err != nil:
 		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from spoolbook. Try again in a minute.")
 	default:
-		answer(w, http.StatusOK, LibraryAnswer{Revision: lib.Revision, Rows: LibraryRows(*lib)})
+		answer(w, http.StatusOK, LibraryAnswer{Revision: lib.Revision, Rows: LibraryRows(*lib), Stale: stale})
 	}
 }

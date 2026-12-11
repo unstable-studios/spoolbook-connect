@@ -22,6 +22,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
+	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
@@ -475,6 +476,116 @@ func TestLibraryRoute(t *testing.T) {
 	_ = json.Unmarshal(do(h, http.MethodGet, "/library", "", "").Body.Bytes(), &got)
 	if fmt.Sprint(f.reads) != "[0 3]" || len(got.Rows) != 2 {
 		t.Errorf("reads = %v, rows = %d", f.reads, len(got.Rows))
+	}
+}
+
+func TestLibraryWhenSpoolbookGoesDown(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	now := time.Now()
+	rt.Now = func() time.Time { return now }
+
+	f := &fakeLibrary{lib: testLibraryOf()}
+	rt.SetLibrary(f)
+	do(h, http.MethodGet, "/library", "", "")
+
+	// down after a read: the library it had, marked stale
+	f.mu.Lock()
+	f.err = &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("dial tcp: refused")}
+	f.mu.Unlock()
+	now = now.Add(LibraryFresh + time.Second)
+
+	var got LibraryAnswer
+	w := do(h, http.MethodGet, "/library", "", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	if w.Code != 200 || !got.Stale || len(got.Rows) != 2 {
+		t.Fatalf("down after a read = %d %s", w.Code, w.Body)
+	}
+
+	// not asked again until LibraryRetry is up
+	do(h, http.MethodGet, "/library", "", "")
+	now = now.Add(LibraryRetry + time.Second)
+	do(h, http.MethodGet, "/library", "", "")
+	if len(f.reads) != 3 {
+		t.Errorf("reads while down = %v", f.reads)
+	}
+
+	// back: fresh again
+	f.mu.Lock()
+	f.err = nil
+	f.mu.Unlock()
+	now = now.Add(LibraryRetry + time.Second)
+	got = LibraryAnswer{}
+	_ = json.Unmarshal(do(h, http.MethodGet, "/library", "", "").Body.Bytes(), &got)
+	if got.Stale || len(got.Rows) != 2 {
+		t.Errorf("back up = %+v", got)
+	}
+}
+
+func TestLibraryWhileTheTokenCheckCantReachSpoolbook(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	rt.SetSetup(setup.Unreachable)
+	rt.SetLibrary(&fakeLibrary{err: &spoolbook.Error{Class: spoolbook.Retry, Err: errors.New("down")}})
+
+	// spoolbook down isn't a setting to fix
+	if w := do(h, http.MethodGet, "/library", "", ""); w.Code != http.StatusBadGateway {
+		t.Errorf("unreachable = %d %s", w.Code, w.Body)
+	}
+}
+
+// slowLibrary answers once release is closed, counting the reads.
+type slowLibrary struct {
+	release chan struct{}
+	mu      sync.Mutex
+	reads   int
+}
+
+func (s *slowLibrary) Library(context.Context, int) (spoolbook.Library, error) {
+	s.mu.Lock()
+	s.reads++
+	s.mu.Unlock()
+	<-s.release
+
+	return testLibraryOf(), nil
+}
+
+func TestLibraryReadsOnceForManyAndDoesntHoldStatus(t *testing.T) {
+	t.Parallel()
+
+	rt, h := newRoutes()
+	slow := &slowLibrary{release: make(chan struct{})}
+	rt.SetLibrary(slow)
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if w := do(h, http.MethodGet, "/library", "", ""); w.Code != 200 {
+				t.Errorf("library = %d", w.Code)
+			}
+		}()
+	}
+
+	// status answers while the library read is out
+	done := make(chan struct{})
+	go func() {
+		do(h, http.MethodGet, "/status", "", "")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("status waited on the library read")
+	}
+
+	close(slow.release)
+	wg.Wait()
+	if slow.reads != 1 {
+		t.Errorf("reads = %d, want 1", slow.reads)
 	}
 }
 

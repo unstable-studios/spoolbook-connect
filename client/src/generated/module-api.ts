@@ -219,6 +219,8 @@ export interface operations {
                     "application/json": {
                         revision: number;
                         rows: components["schemas"]["LibraryRow"][];
+                        /** @description Set when spoolbook didn't answer the last read: this is the library as it was read before. */
+                        stale?: boolean;
                     };
                 };
             };
