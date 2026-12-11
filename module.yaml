@@ -1,6 +1,6 @@
 name: spoolbook
 kind: sink
-version: 0.3.1
+version: 0.3.2
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 title: spoolbook
 summary: >-
@@ -52,8 +52,8 @@ options:
   - key: library
     type: string
     summary: >-
-      The spoolbook library ID the token belongs to. Leave it empty to pair
-      from the Connection tab instead.
+      The spoolbook library ID the token belongs to. Leave it empty to pair from
+      the Connection tab instead.
 ui:
   entry: ui/index.js
   library: '>=0.0.1 <1.0.0'
