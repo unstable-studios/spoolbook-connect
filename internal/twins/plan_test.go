@@ -1,7 +1,9 @@
 package twins
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/match"
@@ -347,5 +349,16 @@ func TestAColorWithSeveralSizesGetsOne(t *testing.T) {
 
 	if one := colorTarget(&match.Color{Filament: "p/pla", ID: "black", Sizes: sizes[:1]}, MSpool{}); one.Size != "" {
 		t.Errorf("a color with one size sent %q", one.Size)
+	}
+}
+
+func TestBuildAnswersNoGroupsAsAnEmptyList(t *testing.T) {
+	raw, err := json.Marshal(Build(Input{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(raw), `"groups":[]`) {
+		t.Fatalf("plan %s", raw)
 	}
 }

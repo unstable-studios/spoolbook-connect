@@ -187,7 +187,8 @@ type bucket struct {
 // archived Materials spools and finished spoolbook spools are left out.
 func Build(in Input) Plan {
 	ix := match.NewIndex(in.Library)
-	plan := Plan{}
+	// no groups is an empty list, not null: a reader takes its length
+	plan := Plan{Groups: []Group{}}
 
 	undecided := map[string]*Group{}
 	taken := map[string]bool{}
