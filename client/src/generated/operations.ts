@@ -12,6 +12,7 @@ export const operationTable = {
   "disconnect": { id: "disconnect", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/disconnect", response: "none", anonymous: false },
   "dismiss-plan": { id: "dismiss-plan", method: "POST", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/dismiss", response: "none", anonymous: false },
   "list-links": { id: "list-links", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links", response: "json", anonymous: false },
+  "list-printer-tools": { id: "list-printer-tools", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/printers/{device_id}/tools", response: "json", anonymous: false },
   "list-spools": { id: "list-spools", method: "GET", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools", response: "json", anonymous: false },
   "put-link": { id: "put-link", method: "PUT", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/links/{materials_spool}", body: "application/json", response: "json", anonymous: false },
   "put-plan-picks": { id: "put-plan-picks", method: "PUT", path: "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/plan/picks", body: "application/json", response: "json", anonymous: false },
@@ -96,6 +97,18 @@ export interface Operations {
     request?: Record<string, never>,
     signal?: AbortSignal,
   ): Promise<operations["list-links"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/printers/{device_id}/tools
+   *
+   * One printer's tools with their spools' links
+   */
+  listPrinterTools(
+    request: {
+      path: operations["list-printer-tools"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["list-printer-tools"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools
@@ -216,6 +229,7 @@ export function bindOperations(transport: Transport): Operations {
     disconnect: (request, signal) => transport.call(operationTable["disconnect"], request, signal),
     dismissPlan: (request, signal) => transport.call(operationTable["dismiss-plan"], request, signal),
     listLinks: (request = {}, signal) => transport.call(operationTable["list-links"], request, signal),
+    listPrinterTools: (request, signal) => transport.call(operationTable["list-printer-tools"], request, signal),
     listSpools: (request = {}, signal) => transport.call(operationTable["list-spools"], request, signal),
     putLink: (request, signal) => transport.call(operationTable["put-link"], request, signal),
     putPlanPicks: (request, signal) => transport.call(operationTable["put-plan-picks"], request, signal),

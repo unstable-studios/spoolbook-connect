@@ -216,6 +216,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/printers/{device_id}/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One printer's tools with their spools' links
+         * @description Each tool of one printer, as Materials answers it, with the spoolbook spool its spool is linked to and that spool's page in spoolbook. For the printer's section. It reads no library: a moved link is known from the Spools page's last read.
+         */
+        get: operations["list-printer-tools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools": {
         parameters: {
             query?: never;
@@ -491,6 +511,28 @@ export interface components {
              * @enum {string}
              */
             ended?: "expired" | "denied";
+        };
+        ToolRow: {
+            device_id: string;
+            /** @description The tool, or MMU slot, such as 0 or 0.1. */
+            tool_id: string;
+            material_name?: string;
+            brand_name?: string;
+            /** @description The material type, such as PLA. */
+            type?: string;
+            /** @description The color as #rrggbbaa. */
+            color_rgba?: string;
+            /** @description The Materials spool on the tool, absent for none. */
+            spool_id?: number;
+            /** @description Grams left on the spool, as Materials has it. */
+            remaining_weight_g?: number;
+            /** @description Grams on the spool when full, absent when not recorded. */
+            full_weight_g?: number;
+            link?: components["schemas"]["SpoolbookSpool"];
+            /** @description Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names. */
+            link_moved_to?: string;
+            /** @description The linked spool's page in spoolbook, where it is now. Absent while no library is set up. */
+            page?: string;
         };
     };
     responses: never;
@@ -1095,6 +1137,40 @@ export interface operations {
             };
             /** @description spoolbook-connect/starting: the module is starting. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-printer-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The printer's device id. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tools, by tool id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tools: components["schemas"]["ToolRow"][];
+                    };
+                };
+            };
+            /** @description Refused, with a code and a title. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

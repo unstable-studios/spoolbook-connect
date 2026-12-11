@@ -73,14 +73,31 @@ func page(offset int) url.Values {
 	return url.Values{"offset": {strconv.Itoa(offset)}, "limit": {strconv.Itoa(pageLimit)}}
 }
 
-// Tools returns the tools of one printer (GET /printers/tools, every page).
-func (m Materials) Tools(ctx context.Context, deviceID string) ([]bridge.Tool, error) {
-	var tools []bridge.Tool
+// PrinterTool is one printer tool as Materials answers it (ToolRow in its
+// openapi.json): what is on it, and the spool and what is left of it.
+type PrinterTool struct {
+	DeviceID string `json:"device_id"`
+	// ToolID is the tool, or an MMU slot such as "0.1".
+	ToolID       string `json:"tool_id"`
+	MaterialName string `json:"material_name,omitempty"`
+	BrandName    string `json:"brand_name,omitempty"`
+	Type         string `json:"type,omitempty"`
+	ColorRGBA    string `json:"color_rgba,omitempty"`
+	// SpoolID is nil when no spool is on the tool.
+	SpoolID   *int64   `json:"spool_id,omitempty"`
+	Remaining *float64 `json:"remaining_weight_g,omitempty"`
+	Full      *float64 `json:"full_weight_g,omitempty"`
+}
+
+// PrinterTools returns the tools of one printer (GET /printers/tools, every
+// page).
+func (m Materials) PrinterTools(ctx context.Context, deviceID string) ([]PrinterTool, error) {
+	var tools []PrinterTool
 
 	offset := 0
 	for range maxPages {
 		var rows struct {
-			Tools []bridge.Tool `json:"tools"`
+			Tools []PrinterTool `json:"tools"`
 			Next  *int          `json:"next"`
 		}
 		if err := m.get(ctx, "/printers/tools", page(offset), &rows); err != nil {
@@ -98,6 +115,26 @@ func (m Materials) Tools(ctx context.Context, deviceID string) ([]bridge.Tool, e
 		}
 
 		offset = *rows.Next
+	}
+
+	return tools, nil
+}
+
+// Tools returns the tools of one printer, as the bridge reads them.
+func (m Materials) Tools(ctx context.Context, deviceID string) ([]bridge.Tool, error) {
+	rows, err := m.PrinterTools(ctx, deviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	tools := make([]bridge.Tool, 0, len(rows))
+	for _, t := range rows {
+		tool := bridge.Tool{DeviceID: t.DeviceID, ToolID: t.ToolID, SpoolID: t.SpoolID}
+		if t.Remaining != nil {
+			tool.Remaining = *t.Remaining
+		}
+
+		tools = append(tools, tool)
 	}
 
 	return tools, nil

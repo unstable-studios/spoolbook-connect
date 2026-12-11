@@ -252,6 +252,16 @@ func (c *Client) WithHTTP(h *http.Client) *Client {
 // Host is the host the client talks to.
 func (c *Client) Host() string { return c.base.Host }
 
+// SpoolPage is the address of one spool's page in spoolbook's web app. The
+// library query opens the page in this library, whichever the browser last
+// had open.
+func (c *Client) SpoolPage(s Spool) string {
+	page := c.base.JoinPath("app", "spool", s.Brand, s.Filament, s.Spool)
+	page.RawQuery = url.Values{"library": {c.library}}.Encode()
+
+	return page.String()
+}
+
 // Send makes one write. A failure is always an *Error.
 func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, error) {
 	if err := spool.Validate(); err != nil {

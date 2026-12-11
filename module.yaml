@@ -65,3 +65,6 @@ ui:
     settings:
       - id: connection
         title: Connection
+    device_section:
+      - id: tools
+        title: spoolbook

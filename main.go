@@ -121,7 +121,7 @@ func run() error {
 
 	routes := &connect.Routes{
 		Links: b.Links, Outbox: b.Outbox, Jobs: b.Jobs, Relinked: b.Relinked, Log: log, KV: kv,
-		Spools: spoolsFor{materials}, Opened: poke,
+		Spools: spoolsFor{materials}, Tools: spoolsFor{materials}, Opened: poke,
 	}
 
 	runner := &twins.Runner{
@@ -401,11 +401,15 @@ func settles(ctx context.Context, b *bridge.Bridge) {
 	b.RunSettles(ctx)
 }
 
-// spoolsFor lists Materials' spools as the person asking.
+// spoolsFor reads Materials' spools and printer tools as the person asking.
 type spoolsFor struct{ m connect.Materials }
 
 func (s spoolsFor) Spools(ctx context.Context, principal string) ([]bridge.MaterialsSpool, error) {
 	return s.m.As(principal).Spools(ctx)
+}
+
+func (s spoolsFor) PrinterTools(ctx context.Context, principal, deviceID string) ([]connect.PrinterTool, error) {
+	return s.m.As(principal).PrinterTools(ctx, deviceID)
 }
 
 // stdio is the channel the host handed this process.

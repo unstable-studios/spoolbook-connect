@@ -45,6 +45,9 @@ type Routes struct {
 	// default when nil.
 	Log    *slog.Logger
 	Spools SpoolLister
+	// Tools reads a printer's tools for its section; GET
+	// /printers/{device_id}/tools answers 503 without it.
+	Tools ToolLister
 	// Pairing pairs with a library; the pairing routes answer 503 without it.
 	Pairing *pairing.Manager
 	// Twins plans and makes twins; the plan routes answer 503 without it.
@@ -245,6 +248,7 @@ func (rt *Routes) Handler() http.Handler {
 	mux.HandleFunc("GET /spools", rt.listSpools)
 	mux.HandleFunc("GET /status", rt.status)
 	mux.HandleFunc("GET /library", rt.library)
+	mux.HandleFunc("GET /printers/{device_id}/tools", rt.printerTools)
 	rt.planRoutes(mux)
 	rt.pairingRoutes(mux)
 

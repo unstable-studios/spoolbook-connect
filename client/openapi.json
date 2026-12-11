@@ -621,6 +621,59 @@
             "description": "Why the last code gave no token."
           }
         }
+      },
+      "ToolRow": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "tool_id"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string",
+            "description": "The tool, or MMU slot, such as 0 or 0.1."
+          },
+          "material_name": {
+            "type": "string"
+          },
+          "brand_name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "The material type, such as PLA."
+          },
+          "color_rgba": {
+            "type": "string",
+            "description": "The color as #rrggbbaa."
+          },
+          "spool_id": {
+            "type": "integer",
+            "description": "The Materials spool on the tool, absent for none."
+          },
+          "remaining_weight_g": {
+            "type": "number",
+            "description": "Grams left on the spool, as Materials has it."
+          },
+          "full_weight_g": {
+            "type": "number",
+            "description": "Grams on the spool when full, absent when not recorded."
+          },
+          "link": {
+            "$ref": "#/components/schemas/SpoolbookSpool"
+          },
+          "link_moved_to": {
+            "type": "string",
+            "description": "Where the linked spoolbook spool is now (brand/filament/spool), when a merge or rename in spoolbook retired the path the link names."
+          },
+          "page": {
+            "type": "string",
+            "description": "The linked spool's page in spoolbook, where it is now. Absent while no library is set up."
+          }
+        }
       }
     }
   },
@@ -1340,6 +1393,58 @@
           }
         },
         "description": "Keeps the person's decisions on the review (a color for a Materials material, a spool's twin, spools to skip) and answers the plan with them."
+      }
+    },
+    "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/printers/{device_id}/tools": {
+      "get": {
+        "operationId": "list-printer-tools",
+        "summary": "One printer's tools with their spools' links",
+        "description": "Each tool of one printer, as Materials answers it, with the spoolbook spool its spool is linked to and that spool's page in spoolbook. For the printer's section. It reads no library: a moved link is known from the Spools page's last read.",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "description": "The printer's device id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tools, by tool id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tools"
+                  ],
+                  "properties": {
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ToolRow"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/modules/com.github.aux.unstable-studios.spoolbook-connect/spools": {

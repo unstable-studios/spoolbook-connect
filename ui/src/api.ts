@@ -19,6 +19,7 @@ export type PlanAction = components['schemas']['PlanAction'];
 export type Picks = components['schemas']['Picks'];
 export type Job = components['schemas']['Job'];
 export type Pairing = components['schemas']['Pairing'];
+export type ToolRow = components['schemas']['ToolRow'];
 export type Status =
   operations['read-status']['responses']['200']['content']['application/json'];
 
@@ -40,6 +41,7 @@ export interface Api {
   pair(): Promise<Pairing>;
   cancelPairing(): Promise<void>;
   disconnect(): Promise<void>;
+  tools(deviceId: string, signal?: AbortSignal): Promise<ToolRow[]>;
 }
 
 export const apiOn = (host: ModuleHost): Api => {
@@ -92,6 +94,9 @@ export const apiOn = (host: ModuleHost): Api => {
     disconnect: async () => {
       await routes.disconnect({ query: { token: await tokenNow() } });
     },
+    tools: async (deviceId, signal) =>
+      (await routes.listPrinterTools({ path: { device_id: deviceId } }, signal))
+        .tools,
   };
 };
 
