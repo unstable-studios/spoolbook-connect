@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { LibraryRow, SpoolRow } from '../api';
-import { candidates, colorDistance, groupRows, hexOf } from './group';
+import {
+  candidates,
+  colorDistance,
+  groupRows,
+  hexOf,
+  swatchOf,
+  titleOf,
+} from './group';
 
 const spool = (over: Partial<SpoolRow> & { id: number }): SpoolRow => ({
   uuid: `u${String(over.id)}`,
@@ -98,5 +105,74 @@ describe('colors', () => {
     expect(hexOf('')).toBeUndefined();
     expect(colorDistance('#000000', '#000000')).toBe(0);
     expect(Math.round(colorDistance('#000000', '#ffffff'))).toBe(442);
+  });
+});
+
+describe('titleOf', () => {
+  it('names brand, material and color once each', () => {
+    expect(
+      titleOf('Polymaker', 'Panchroma Matte PLA Army Red', 'Army Red'),
+    ).toBe('Polymaker Panchroma Matte PLA Army Red');
+    expect(titleOf('', 'Cotton White', 'Cotton White')).toBe('Cotton White');
+    expect(
+      titleOf('Prusament', 'Prusament PLA Galaxy Black', 'Galaxy Black'),
+    ).toBe('Prusament PLA Galaxy Black');
+    expect(titleOf('Prusament', 'PLA', 'Galaxy Black')).toBe(
+      'Prusament PLA Galaxy Black',
+    );
+    expect(titleOf(undefined, '', undefined)).toBe('');
+    // whole words only: "Red" isn't in "Tri-Colored"
+    expect(titleOf('Eryone', 'Silk Tri-Colored PLA', 'Red')).toBe(
+      'Eryone Silk Tri-Colored PLA Red',
+    );
+    expect(titleOf('Sunlu', 'Flash Orange', 'Ash')).toBe(
+      'Sunlu Flash Orange Ash',
+    );
+  });
+});
+
+describe('swatchOf', () => {
+  const gradient = lib('polymaker/panchroma-gradient/s1', {
+    brand_name: 'Polymaker',
+    filament_name: 'Panchroma Gradient Matte PLA',
+    color: 'Spring',
+    swatch: ['#F4A6C0', '#A6E3A1'],
+  });
+  const groupOf = (over: Partial<SpoolRow>) =>
+    groupRows([spool({ id: 1, ...over })])[0]!;
+
+  it("takes a multi-color filament's colors from the library", () => {
+    const group = groupOf({
+      brand_name: 'Polymaker',
+      material_name: 'Panchroma Gradient Matte PLA Spring',
+      color_rgba: '',
+    });
+
+    expect(swatchOf(group, [gradient], () => undefined)).toEqual({
+      colors: ['#f4a6c0', '#a6e3a1'],
+      name: 'Spring',
+    });
+  });
+
+  it("takes a linked spool's colors over Materials' one", () => {
+    const group = groupOf({ brand_name: 'Other', color_rgba: '#f4a6c0ff' });
+
+    expect(swatchOf(group, [], () => gradient).colors).toEqual([
+      '#f4a6c0',
+      '#a6e3a1',
+    ]);
+  });
+
+  it("keeps Materials' color, and has none when nothing says", () => {
+    expect(swatchOf(groupOf({}), [gradient], () => undefined)).toEqual({
+      colors: ['#3d3e3d'],
+    });
+    expect(
+      swatchOf(
+        groupOf({ material_name: 'Mystery', color_rgba: '' }),
+        [gradient],
+        () => undefined,
+      ),
+    ).toEqual({ colors: [] });
   });
 });

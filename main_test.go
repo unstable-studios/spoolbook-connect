@@ -104,7 +104,7 @@ func TestOpenAPIIsWhatTheHostAccepts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{"/disconnect", "/library", "/links", "/links/{materials_spool}", "/pairing", "/plan", "/plan/apply", "/plan/dismiss", "/plan/job", "/plan/picks", "/printers/{device_id}/tools", "/spools", "/status", "/token"}
+	want := []string{"/disconnect", "/library", "/links", "/links/{materials_spool}", "/pairing", "/plan", "/plan/apply", "/plan/dismiss", "/plan/job", "/plan/picks", "/printers/{device_id}/tools", "/spools", "/spools/{materials_spool}/create", "/status", "/token"}
 	if got := f.Paths(); !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}

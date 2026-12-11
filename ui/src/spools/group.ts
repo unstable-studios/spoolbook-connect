@@ -182,3 +182,76 @@ export const matches = (
     group.rows.some((r) => `#${String(r.id)}` === q || String(r.id) === q)
   );
 };
+
+/**
+ * A group's heading: brand, material and color, each once. Materials often
+ * names a material with its brand or color in it ("Panchroma Matte PLA Army
+ * Red"), so a part another part already holds is left out, and a part that
+ * holds an earlier one takes its place.
+ */
+export const titleOf = (...parts: readonly (string | undefined)[]): string => {
+  const words = (s: string | undefined) => fold(s).split(/\s+/).filter(Boolean);
+  // whether `inner`'s words run, in order, inside `outer`'s
+  const holds = (outer: string[], inner: string[]) =>
+    inner.length > 0 &&
+    outer.some((_, i) => inner.every((w, k) => outer[i + k] === w));
+
+  const out: string[] = [];
+  for (const part of parts) {
+    const p = words(part);
+    if (p.length === 0 || out.some((o) => holds(words(o), p))) continue;
+    const kept = out.filter((o) => !holds(p, words(o)));
+    out.length = 0;
+    out.push(...kept, part ?? '');
+  }
+
+  return out.join(' ');
+};
+
+/** A group's swatch: its colors as `#rrggbb`, and the color's name. */
+export interface Swatch {
+  colors: string[];
+  name?: string | undefined;
+}
+
+/**
+ * A group's colors. A multi-color filament has one color in Materials, or
+ * none, and all of them in the library: a linked spool's own filament color
+ * first, then a library color of the same brand whose name is the group's
+ * material ("Panchroma Gradient Matte PLA" and "Spring" for "Panchroma
+ * Gradient Matte PLA Spring"). Else the color Materials has, if any.
+ */
+export const swatchOf = (
+  group: Group,
+  library: readonly LibraryRow[],
+  twinOf: (row: SpoolRow) => LibraryRow | undefined,
+): Swatch => {
+  const hexes = (row: LibraryRow) =>
+    (row.swatch ?? []).flatMap((s) => hexOf(s) ?? []);
+
+  const brand = fold(group.brand);
+  const material = fold(group.material);
+  const fromLibrary =
+    group.rows.map(twinOf).find((row) => row && hexes(row).length > 0) ??
+    library.find(
+      (row) =>
+        hexes(row).length > 0 &&
+        (brand === '' ||
+          fold(row.brand_name) === brand ||
+          fold(row.brand) === brand) &&
+        material !== '' &&
+        [
+          fold(`${row.filament_name} ${row.color ?? ''}`),
+          fold(`${row.brand_name} ${row.filament_name} ${row.color ?? ''}`),
+        ].includes(material),
+    );
+
+  if (
+    fromLibrary &&
+    (group.colorRgba === '' || hexes(fromLibrary).length > 1)
+  ) {
+    return { colors: hexes(fromLibrary), name: fromLibrary.color };
+  }
+
+  return { colors: group.colorRgba === '' ? [] : [group.colorRgba] };
+};

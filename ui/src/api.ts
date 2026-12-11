@@ -11,6 +11,7 @@ import {
 
 export type SpoolRow = components['schemas']['SpoolRow'];
 export type LibraryRow = components['schemas']['LibraryRow'];
+export type Link = components['schemas']['Link'];
 export type SpoolbookSpool = components['schemas']['SpoolbookSpool'];
 export type PlanAnswer = components['schemas']['PlanAnswer'];
 export type Plan = components['schemas']['Plan'];
@@ -32,6 +33,8 @@ export interface Api {
   ): Promise<{ rows: LibraryRow[]; stale: boolean }>;
   link(materialsSpool: number, spool: SpoolbookSpool): Promise<void>;
   unlink(materialsSpool: number): Promise<void>;
+  /** Adds a Materials spool to Spoolbook as a sync would, and links it. */
+  create(materialsSpool: number): Promise<Link>;
   plan(signal?: AbortSignal): Promise<PlanAnswer>;
   picks(picks: Picks): Promise<PlanAnswer>;
   apply(): Promise<Job | null>;
@@ -69,6 +72,12 @@ export const apiOn = (host: ModuleHost): Api => {
         body: spool,
       });
     },
+    create: async (materialsSpool) =>
+      routes.createSpool({
+        path: { materials_spool: materialsSpool },
+        query: { token: await tokenNow() },
+        body: {},
+      }),
     unlink: async (materialsSpool) => {
       await routes.deleteLink({
         path: { materials_spool: materialsSpool },

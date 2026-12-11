@@ -73,8 +73,11 @@ type libraryCache struct {
 	lib      *spoolbook.Library
 	read     time.Time
 	failed   time.Time
-	err      error
-	name     *LibraryName
+	// gen counts changes this module made to the library: a read that went
+	// out before one isn't fresh when it comes back
+	gen  int
+	err  error
+	name *LibraryName
 }
 
 // SetLibrary sets where the library is read from, once the settings are
@@ -149,7 +152,7 @@ func (rt *Routes) readLibrary(ctx context.Context) (lib *spoolbook.Library, stal
 	}
 
 	rt.lib.mu.Lock()
-	reader, since := rt.lib.reader, 0
+	reader, since, gen := rt.lib.reader, 0, rt.lib.gen
 	if rt.lib.lib != nil {
 		since = rt.lib.lib.Revision
 	}
@@ -180,9 +183,23 @@ func (rt *Routes) readLibrary(ctx context.Context) (lib *spoolbook.Library, stal
 		rt.lib.lib = &got
 	}
 
-	rt.lib.read, rt.lib.err = rt.now(), nil
+	rt.lib.err = nil
+	// a change while it was out isn't in this answer: the next read asks again
+	if rt.lib.gen == gen {
+		rt.lib.read = rt.now()
+	}
 
 	return rt.lib.lib, false, nil
+}
+
+// libraryChanged makes the next library read ask spoolbook, as after this
+// module added a spool to it, and a read already out doesn't count as fresh.
+func (rt *Routes) libraryChanged() {
+	rt.lib.mu.Lock()
+	defer rt.lib.mu.Unlock()
+
+	rt.lib.read = time.Time{}
+	rt.lib.gen++
 }
 
 // movesNow maps a retired spool path to where it is, from the last library

@@ -18,7 +18,6 @@
     ListingNoMatch,
     ListingSearch,
     ListingSkeleton,
-    MaterialSwatch,
     PageHeader,
     Spinner,
     Table,
@@ -46,7 +45,10 @@
     describe,
     groupRows,
     matches,
+    swatchOf,
+    titleOf,
   } from './group';
+  import GroupSwatch from './swatch.svelte';
 
   const host = heldHost();
   const t = host.t;
@@ -222,6 +224,46 @@
     await refocus(row.id);
   };
 
+  /** Why the last create of each row failed, until it's tried again. */
+  let failedCreates = $state<readonly { id: number; why: string }[]>([]);
+  const createFailed = (id: number) =>
+    failedCreates.find((f) => f.id === id)?.why;
+
+  const create = async (row: SpoolRow) => {
+    if (isBusy(row.id)) return;
+    busy = [...busy, row.id];
+    picked = [...picked, { id: row.id, label: t('spoolbook.spools.creating') }];
+    failedCreates = failedCreates.filter((f) => f.id !== row.id);
+    try {
+      const link = await routes.create(row.id);
+      toast.success(
+        t('spoolbook.spools.created', {
+          id: row.id,
+          path: `${link.brand}/${link.filament}/${link.spool}`,
+        }),
+      );
+      await Promise.all([readSpools(), readLibrary()]);
+    } catch (err) {
+      failedCreates = [
+        ...failedCreates,
+        { id: row.id, why: refusalText(err, t) },
+      ];
+      // linked or gone meanwhile: the list is out of date
+      const code = refusalCode(err);
+      if (
+        code === 'spoolbook-connect/linked' ||
+        code === 'spoolbook-connect/not-free' ||
+        code === 'spoolbook-connect/store'
+      ) {
+        await Promise.all([readSpools(), readLibrary()]);
+      }
+    } finally {
+      busy = busy.filter((id) => id !== row.id);
+      picked = picked.filter((p) => p.id !== row.id);
+    }
+    await refocus(row.id);
+  };
+
   const unlink = async (row: SpoolRow) => {
     if (isBusy(row.id)) return;
     busy = [...busy, row.id];
@@ -252,6 +294,8 @@
   const NAME = 'text-xs font-medium text-muted-foreground @md:hidden';
   const CELL =
     '@max-md:flex @max-md:items-baseline @max-md:justify-between @max-md:gap-3 @max-md:whitespace-normal @max-md:px-0 @max-md:py-1';
+  /** A column as wide as what it holds: the Spoolbook spool takes the rest. */
+  const FIT = '@md:w-px @md:whitespace-nowrap';
 </script>
 
 <section class="@container flex flex-col gap-4">
@@ -350,6 +394,9 @@
             <div class="flex flex-col gap-section-gap">
               {#each visible.slice(0, shown) as group (group.key)}
                 {@const colorName = colorNames.get(group.key)}
+                {@const swatch = swatchOf(group, library, linkedTo)}
+                <!-- the library's name for a color it drew, else the nearest -->
+                {@const shownColor = swatch.name ?? colorName}
                 {@const headingId = `spoolbook-group-${group.key.replace(/[^a-z0-9]/gi, '-')}`}
                 <section
                   class="flex flex-col gap-3"
@@ -360,18 +407,14 @@
                     id={headingId}
                     class="flex flex-wrap items-center gap-2 text-sm font-semibold"
                   >
-                    <MaterialSwatch
-                      class="size-4"
-                      material={{
-                        name: group.material,
-                        colorRgba: group.colorRgba || undefined,
-                        colorName,
-                      }}
+                    <GroupSwatch
+                      swatch={{ ...swatch, name: shownColor }}
+                      material={group.material}
+                      multicolor={t('spoolbook.spools.multicolor')}
                     />
                     <span>
-                      {[group.brand, group.material, colorName]
-                        .filter(Boolean)
-                        .join(' ') || t('spoolbook.spools.unknownMaterial')}
+                      {titleOf(group.brand, group.material, shownColor) ||
+                        t('spoolbook.spools.unknownMaterial')}
                     </span>
                     {#if group.unlinked > 0}
                       <Badge variant="secondary">
@@ -385,10 +428,10 @@
                   <Table class="@max-md:block">
                     <TableHeader class="@max-md:hidden">
                       <TableRow>
-                        <TableHead
+                        <TableHead class={FIT}
                           >{t('spoolbook.spools.column.materials')}</TableHead
                         >
-                        <TableHead class="text-end"
+                        <TableHead class={[FIT, 'text-end']}
                           >{t('spoolbook.spools.column.left')}</TableHead
                         >
                         <TableHead
@@ -404,7 +447,7 @@
                           data-id={row.id}
                           class="@max-md:rounded-card @max-md:block @max-md:border @max-md:border-border @max-md:p-3"
                         >
-                          <TableCell class={[CELL, 'font-medium']}>
+                          <TableCell class={[CELL, FIT, 'font-medium']}>
                             <span class={NAME}
                               >{t('spoolbook.spools.column.materials')}</span
                             >
@@ -425,7 +468,7 @@
                             </span>
                           </TableCell>
                           <TableCell
-                            class={[CELL, 'tabular-nums @md:text-end']}
+                            class={[CELL, FIT, 'tabular-nums @md:text-end']}
                           >
                             <span class={NAME}
                               >{t('spoolbook.spools.column.left')}</span
@@ -498,9 +541,39 @@
                             {:else}
                               {@const offered = offers[group.pickKey] ?? []}
                               {#if offered.length === 0}
-                                <span class="text-muted-foreground">
-                                  {t('spoolbook.spools.noCandidates')}
-                                </span>
+                                {@const failed = createFailed(row.id)}
+                                <div
+                                  class="flex flex-wrap items-center gap-2"
+                                  data-part="create"
+                                >
+                                  <span class="text-muted-foreground">
+                                    {t('spoolbook.spools.noCandidates')}
+                                  </span>
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    aria-label={t(
+                                      'spoolbook.spools.createLabel',
+                                      { id: row.id },
+                                    )}
+                                    onclick={() => void create(row)}
+                                  >
+                                    {t('spoolbook.spools.create')}
+                                  </Button>
+                                </div>
+                                {#if failed !== undefined}
+                                  <Alert
+                                    variant="destructive"
+                                    class="mt-2"
+                                    data-part="create-failed"
+                                  >
+                                    <AlertDescription>
+                                      {t('spoolbook.spools.createFailed', {
+                                        why: failed,
+                                      })}
+                                    </AlertDescription>
+                                  </Alert>
+                                {/if}
                               {:else}
                                 <Combobox
                                   class="w-full @md:max-w-md"

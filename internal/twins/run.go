@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -685,12 +687,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 			continue
 		}
 
-		left := m.Remaining
-		c := spoolbook.CreateSpool{Key: CreateKey(m.UUID), Target: *a.Target, Remaining: &left}
-		if m.Source == "printer" {
-			c.Tag = m.UUID
-		}
-
+		c, _ := createOf(m, *a.Target)
 		send, sent = append(send, c), append(sent, a)
 	}
 
@@ -730,6 +727,23 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	}
 
 	return rep
+}
+
+// createOf is what spoolbook's create gets for a Materials spool: keyed by
+// its uuid, with what is left and, for a printer's spool, its tag. False for
+// a spool with no uuid.
+func createOf(m MSpool, target spoolbook.CreateTarget) (spoolbook.CreateSpool, bool) {
+	if m.UUID == "" {
+		return spoolbook.CreateSpool{}, false
+	}
+
+	left := m.Remaining
+	c := spoolbook.CreateSpool{Key: CreateKey(m.UUID), Target: target, Remaining: &left}
+	if m.Source == "printer" {
+		c.Tag = m.UUID
+	}
+
+	return c, true
 }
 
 // CreateKey is a Materials spool's key in spoolbook's create route: its
@@ -829,4 +843,120 @@ func (r *Runner) client() Spoolbook {
 	defer r.spoolbookMu.RUnlock()
 
 	return r.spoolbook
+}
+
+// ErrLinked is a Materials spool that already has a spoolbook twin.
+var ErrLinked = errors.New("twins: the spool is already linked")
+
+// ErrNotFree is a Materials spool gone from stock, or archived.
+var ErrNotFree = errors.New("twins: the spool isn't in stock")
+
+// ErrPlanned is a Materials spool the plan links rather than adds, such as
+// one whose notes name its spoolbook spool.
+var ErrPlanned = errors.New("twins: the plan links the spool")
+
+// ErrApplying is a create asked for while the first plan is being applied.
+var ErrApplying = errors.New("twins: the plan is being applied")
+
+// ErrNoSpoolbook is a create with no spoolbook connected, or one spoolbook
+// didn't answer.
+var ErrNoSpoolbook = errors.New("twins: spoolbook can't be reached")
+
+// CreateError is spoolbook's own answer when it didn't make the twin.
+type CreateError struct{ Reason string }
+
+func (e *CreateError) Error() string { return "twins: spoolbook didn't add the spool: " + e.Reason }
+
+// LinkError is a twin spoolbook made that couldn't be linked. Path is the
+// new spool.
+type LinkError struct {
+	Path string
+	Err  error
+}
+
+func (e *LinkError) Error() string { return "twins: link " + e.Path + ": " + e.Err.Error() }
+func (e *LinkError) Unwrap() error { return e.Err }
+
+// Create makes the spoolbook twin of one Materials spool and links it, as a
+// sync does for a spool picked to be added: the plan's own target (the color
+// it matched or the person picked, else what Materials knows of it). It
+// answers the new spool's path. The person's picks aren't changed.
+func (r *Runner) Create(ctx context.Context, lib spoolbook.Library, id int64) (string, error) {
+	r.jobMu.Lock()
+	applying := r.applying
+	r.jobMu.Unlock()
+	if applying {
+		return "", ErrApplying
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	in, err := r.Input(ctx, lib)
+	if err != nil {
+		return "", err
+	}
+
+	if _, ok := in.Links[id]; ok {
+		return "", ErrLinked
+	}
+
+	m, ok := spoolIn(in.Materials, id)
+	if !ok || m.Archived {
+		return "", ErrNotFree
+	}
+
+	// pick it to be added, for this plan only
+	in.Picks.Twins = maps.Clone(in.Picks.Twins)
+	if in.Picks.Twins == nil {
+		in.Picks.Twins = map[int64]string{}
+	}
+	in.Picks.Twins[id] = ""
+	in.Picks.Skip = slices.DeleteFunc(slices.Clone(in.Picks.Skip), func(k string) bool {
+		return k == "m/"+strconv.FormatInt(id, 10)
+	})
+
+	var target *spoolbook.CreateTarget
+	for _, g := range Build(in).Groups {
+		for _, a := range g.Actions {
+			if a.Kind == AddToSpoolbook && a.Materials == id {
+				target = a.Target
+			}
+		}
+	}
+	if target == nil {
+		return "", ErrPlanned
+	}
+
+	sb := r.client()
+	if sb == nil {
+		return "", ErrNoSpoolbook
+	}
+
+	c, ok := createOf(m, *target)
+	if !ok {
+		return "", ErrNotFree
+	}
+
+	res, err := sb.Create(ctx, []spoolbook.CreateSpool{c})
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNoSpoolbook, err)
+	}
+
+	for _, made := range res.Spools {
+		switch {
+		case made.Key != c.Key:
+			continue
+		case made.Error != nil:
+			return "", &CreateError{Reason: made.Error.Title}
+		}
+
+		if err := r.link(ctx, id, made.Path); err != nil {
+			return made.Path, &LinkError{Path: made.Path, Err: err}
+		}
+
+		return made.Path, nil
+	}
+
+	return "", fmt.Errorf("%w: no answer for the spool", ErrNoSpoolbook)
 }

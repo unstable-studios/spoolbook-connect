@@ -14,9 +14,12 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
@@ -246,6 +249,7 @@ func (rt *Routes) Handler() http.Handler {
 	mux.HandleFunc("DELETE /links/{materials_spool}", rt.guarded(rt.deleteLink))
 	mux.HandleFunc("GET /token", rt.token)
 	mux.HandleFunc("GET /spools", rt.listSpools)
+	mux.HandleFunc("POST /spools/{materials_spool}/create", rt.guarded(rt.createSpool))
 	mux.HandleFunc("GET /status", rt.status)
 	mux.HandleFunc("GET /library", rt.library)
 	mux.HandleFunc("GET /printers/{device_id}/tools", rt.printerTools)
@@ -399,6 +403,101 @@ func (rt *Routes) deleteLink(w http.ResponseWriter, r *http.Request) {
 		rt.relinked(r.Context(), id, before)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// createSpool adds a Materials spool to spoolbook as a sync would, and
+// links it.
+func (rt *Routes) createSpool(w http.ResponseWriter, r *http.Request) {
+	id, err := rt.Links.ParseID(r.PathValue("materials_spool"))
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "spool", "Give a Materials spool id.")
+		return
+	}
+
+	if rt.Twins == nil {
+		refuse(w, http.StatusServiceUnavailable, "starting", "Starting. Try again in a moment.")
+		return
+	}
+
+	// a create from an old read could add a spool spoolbook already has
+	lib, stale, err := rt.readLibrary(r.Context())
+
+	switch {
+	case err == errNotSetUp:
+		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
+		return
+	case err != nil || stale:
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")
+		return
+	}
+
+	path, err := rt.Twins.Create(r.Context(), *lib, id)
+
+	var (
+		refused  *twins.CreateError
+		unlinked *twins.LinkError
+	)
+
+	switch {
+	case errors.Is(err, twins.ErrLinked):
+		refuse(w, http.StatusConflict, "linked", "This spool is linked already.")
+		return
+	case errors.Is(err, twins.ErrNotFree):
+		refuse(w, http.StatusConflict, "not-free", "This spool isn't in stock in Materials.")
+		return
+	case errors.Is(err, twins.ErrPlanned):
+		refuse(w, http.StatusConflict, "planned", "The next sync links this spool to its Spoolbook spool.")
+		return
+	case errors.Is(err, twins.ErrApplying):
+		refuse(w, http.StatusConflict, "running", "The first sync is running. Try again when it finishes.")
+		return
+	case errors.Is(err, twins.ErrNoSpoolbook):
+		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
+		refuse(w, http.StatusBadGateway, "spoolbook", "Can't reach Spoolbook. Try again in a minute.")
+		return
+	case errors.As(err, &refused):
+		refuse(w, http.StatusBadGateway, "create", sentence(refused.Reason))
+		return
+	case errors.As(err, &unlinked):
+		rt.log().Warn("spoolbook added the spool but the link wasn't kept", "spool", id, "path", unlinked.Path, "error", err)
+		rt.libraryChanged()
+		refuse(w, http.StatusBadGateway, "store", "Spoolbook has the new spool, but Connect couldn't link it. Pick it from the list.")
+		return
+	case err != nil:
+		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
+		refuse(w, http.StatusBadGateway, "store", "Try again.")
+		return
+	}
+
+	rt.libraryChanged()
+
+	link, err := rt.Links.Get(r.Context(), id)
+	if err != nil {
+		// it is linked: answer what was made
+		parts := strings.SplitN(path, "/", 3)
+		for len(parts) < 3 {
+			parts = append(parts, "")
+		}
+		link = bridgekit.Link{OutsideSpool: id, Spool: spoolbook.Spool{Brand: parts[0], Filament: parts[1], Spool: parts[2]}}
+	}
+
+	answer(w, http.StatusOK, link)
+}
+
+// sentence makes a reason read as one: a capital first and a period last.
+func sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "Spoolbook didn't say why. Try again."
+	}
+
+	r, n := utf8.DecodeRuneInString(s)
+	s = string(unicode.ToUpper(r)) + s[n:]
+	if !strings.ContainsAny(s[len(s)-1:], ".!?") {
+		s += "."
+	}
+
+	return s
 }
 
 // linkOf is a Materials spool's link, nil for none or an unreadable one.

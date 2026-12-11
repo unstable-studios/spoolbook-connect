@@ -1,7 +1,9 @@
 package twins
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/match"
@@ -347,5 +349,29 @@ func TestAColorWithSeveralSizesGetsOne(t *testing.T) {
 
 	if one := colorTarget(&match.Color{Filament: "p/pla", ID: "black", Sizes: sizes[:1]}, MSpool{}); one.Size != "" {
 		t.Errorf("a color with one size sent %q", one.Size)
+	}
+}
+
+func TestBuildAnswersNoGroupsAsAnEmptyList(t *testing.T) {
+	raw, err := json.Marshal(Build(Input{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(raw), `"groups":[]`) {
+		t.Fatalf("plan %s", raw)
+	}
+}
+
+func TestAnAddPickTakesThePickedColor(t *testing.T) {
+	in := shelf()
+	in.Picks = Picks{
+		Twins:  map[int64]string{30: ""},
+		Colors: map[string]string{"materials/custom-1": "prusament/pla/orange"},
+	}
+
+	a := find(t, Build(in), func(a Action) bool { return a.Kind == AddToSpoolbook && a.Materials == 30 })
+	if a.Target == nil || a.Target.Color != "prusament/pla" || a.Target.Variant != "orange" {
+		t.Fatalf("target %+v, want the picked color", a.Target)
 	}
 }

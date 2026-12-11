@@ -187,6 +187,97 @@
         }
       }
     },
+    "/spools/{materials_spool}/create": {
+      "post": {
+        "operationId": "create-spool",
+        "summary": "Add a spool to Spoolbook",
+        "description": "Adds a Materials spool with no link to Spoolbook, as a sync adds a spool picked to be added (the color matched or picked, else what Materials knows of it), and links it. The picks aren't changed. Takes an empty JSON body and the caller's token.",
+        "parameters": [
+          {
+            "name": "materials_spool",
+            "in": "path",
+            "required": true,
+            "description": "The Materials spool id.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The caller's token, from GET /token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "An empty JSON object. A JSON body is what a form on another site can't send.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "spoolbook-connect/token: the token from GET /token is missing or wrong.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "spoolbook-connect/linked, /not-free, /planned, /running or /not-set-up: the spool is linked already, isn't in stock, the next sync links it, the first sync is running, or no library is connected.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "spoolbook-connect/create, /spoolbook or /store: Spoolbook didn't add the spool (its reason is the title), Spoolbook can't be reached or read, or the spool was added but the link or what a create needs couldn't be read or kept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused, with a code and a title.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/status": {
       "get": {
         "operationId": "read-status",

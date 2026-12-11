@@ -321,4 +321,159 @@ describe('the first sync review', () => {
       .element(page.getByRole('button', { name: 'Review sync' }))
       .toBeInTheDocument();
   });
+
+  it('creates a spool in Spoolbook when none is free, and says why it could not', async () => {
+    const gradient = {
+      id: 12,
+      uuid: 'u12',
+      brand_name: 'Polymaker',
+      material_name: 'Panchroma Gradient Matte PLA Spring',
+      remaining_weight_g: 1000,
+    };
+    const used = {
+      path: 'polymaker/panchroma-gradient/s1',
+      brand: 'polymaker',
+      filament: 'panchroma-gradient',
+      spool: 's1',
+      brand_name: 'Polymaker',
+      filament_name: 'Panchroma Gradient Matte PLA',
+      material: 'PLA',
+      color: 'Spring',
+      swatch: ['#F4A6C0', '#A6E3A1'],
+      finished: '2026-11-01',
+    };
+    const library = { revision: 3, rows: [used] };
+    const made = {
+      ...used,
+      path: 'polymaker/panchroma-gradient/s2',
+      spool: 's2',
+      finished: undefined,
+    };
+    const stub = started([
+      { status: 200, body: { spools: [gradient] } },
+      { status: 200, body: library },
+      { status: 200, body: { ...PLAN, review: false } },
+      { status: 200, body: { token: 'tok' } },
+      {
+        status: 502,
+        body: {
+          code: 'spoolbook-connect/create',
+          status: 502,
+          title: 'No such color.',
+        },
+        contentType: 'application/problem+json',
+      },
+      {
+        status: 200,
+        body: {
+          outside_spool: 12,
+          brand: 'polymaker',
+          filament: 'panchroma-gradient',
+          spool: 's2',
+        },
+      },
+      {
+        status: 200,
+        body: {
+          spools: [
+            {
+              ...gradient,
+              link: {
+                brand: 'polymaker',
+                filament: 'panchroma-gradient',
+                spool: 's2',
+              },
+            },
+          ],
+        },
+      },
+      { status: 200, body: { revision: 4, rows: [used, made] } },
+    ]);
+    await opened(stub);
+
+    // the heading names the brand and the material once, and the swatch is
+    // the library's gradient
+    await expect
+      .element(
+        page.getByRole('heading', {
+          name: 'Spring Polymaker Panchroma Gradient Matte PLA Spring 1 to link',
+        }),
+      )
+      .toBeInTheDocument();
+    const swatch = page.getByRole('img', { name: 'Spring' });
+    await expect.element(swatch).toBeInTheDocument();
+    expect(swatch.element().getAttribute('style')).toContain(
+      'linear-gradient(135deg, rgb(244, 166, 192), rgb(166, 227, 161))',
+    );
+
+    await expect
+      .element(page.getByText('No free Spoolbook spools'))
+      .toBeInTheDocument();
+    const create = page.getByRole('button', {
+      name: 'Create Materials spool #12 in Spoolbook',
+    });
+    await create.click();
+    await expect
+      .element(page.getByText("Couldn't create in Spoolbook. No such color."))
+      .toBeInTheDocument();
+
+    await create.click();
+    await expect
+      .element(
+        page.getByText('Polymaker Panchroma Gradient Matte PLA · Spring · s2'),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText("Couldn't create in Spoolbook.", { exact: false }),
+      )
+      .not.toBeInTheDocument();
+
+    const posts = stub.calls.filter((c) => c.method === 'POST');
+    expect(posts.map((c) => c.url)).toEqual([
+      `${MOUNT}/spools/12/create?token=tok`,
+      `${MOUNT}/spools/12/create?token=tok`,
+    ]);
+  });
+
+  it('reads the spools again when a create finds the spool linked', async () => {
+    const free = {
+      id: 12,
+      uuid: 'u12',
+      brand_name: 'Polymaker',
+      material_name: 'PLA',
+    };
+    const linked = {
+      ...free,
+      link: { brand: 'polymaker', filament: 'pla', spool: 's4' },
+    };
+    const stub = started([
+      { status: 200, body: { spools: [free] } },
+      { status: 200, body: { revision: 3, rows: [] } },
+      { status: 200, body: { ...PLAN, review: false } },
+      { status: 200, body: { token: 'tok' } },
+      {
+        status: 409,
+        body: {
+          code: 'spoolbook-connect/linked',
+          status: 409,
+          title: 'This spool is linked already.',
+        },
+        contentType: 'application/problem+json',
+      },
+      { status: 200, body: { spools: [linked] } },
+      { status: 200, body: { revision: 3, rows: [] } },
+    ]);
+    await opened(stub);
+
+    await page
+      .getByRole('button', { name: 'Create Materials spool #12 in Spoolbook' })
+      .click();
+    await expect
+      .element(page.getByText('polymaker/pla/s4'))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: /Create Materials spool/ }))
+      .not.toBeInTheDocument();
+  });
 });

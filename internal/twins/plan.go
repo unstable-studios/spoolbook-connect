@@ -187,7 +187,8 @@ type bucket struct {
 // archived Materials spools and finished spoolbook spools are left out.
 func Build(in Input) Plan {
 	ix := match.NewIndex(in.Library)
-	plan := Plan{}
+	// no groups is an empty list, not null: a reader takes its length
+	plan := Plan{Groups: []Group{}}
 
 	undecided := map[string]*Group{}
 	taken := map[string]bool{}
@@ -271,9 +272,22 @@ func Build(in Input) Plan {
 		d := ix.Match(m.Spool, in.GTIN)
 
 		if path, ok := in.Picks.Twins[m.ID]; ok && path == "" {
+			color := d.Color
+			if d.Rung == match.Tag {
+				color = nil
+			}
+
+			// a color the person picked for the material, as a sync's bucket
+			// takes it
+			if color == nil {
+				if key, ok := in.Picks.Colors["materials/"+m.MaterialUUID]; ok {
+					color = colors[key]
+				}
+			}
+
 			target := newTarget(m)
-			if d.Color != nil && d.Rung != match.Tag {
-				target = colorTarget(d.Color, m)
+			if color != nil {
+				target = colorTarget(color, m)
 			}
 
 			g := materialGroup(undecided, m)
