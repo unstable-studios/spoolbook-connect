@@ -466,3 +466,78 @@ func TestMergeIntoAnArchivedHandTwinOnlyMovesTheLink(t *testing.T) {
 		t.Fatalf("tag link %+v %v", l, err)
 	}
 }
+
+func TestSyncArchivesOnceAndDoesNotFlipBack(t *testing.T) {
+	m := &fakeMaterials{stock: []MSpool{{Spool: match.Spool{ID: 5}}}}
+	r, links := runner(m)
+	ctx := context.Background()
+	var finished []string
+	r.Finish = func(_ context.Context, s spoolbook.Spool) error { finished = append(finished, s.String()); return nil }
+
+	if err := links.Put(ctx, bridgekit.Link{OutsideSpool: 5, Spool: spoolbook.Spool{Brand: "p", Filament: "pla", Spool: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.SetState(ctx, State{Started: r.now()}); err != nil {
+		t.Fatal(err)
+	}
+
+	lib := func(done string) spoolbook.Library {
+		return spoolbook.Library{Filaments: []spoolbook.LibraryFilament{{
+			ID: "p/pla", Colors: []spoolbook.LibraryColor{{ID: "c"}},
+			Spools: []spoolbook.LibrarySpool{{ID: "1", Color: "c", Finished: done}},
+		}}}
+	}
+
+	// first sight records; then spoolbook marks it used up
+	for _, done := range []string{"", "2026-12-10"} {
+		if _, err := r.Sync(ctx, lib(done)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if p := m.patches[5]; len(p) != 1 || !*p[0].Archived || *p[0].Reason != "consumed" {
+		t.Fatalf("patches %+v", m.patches)
+	}
+
+	// Materials archived it; spoolbook brings it back: nothing flips
+	m.stock[0].Archived = true
+	for range 2 {
+		if _, err := r.Sync(ctx, lib("")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(finished) != 0 || len(m.patches[5]) != 1 {
+		t.Fatalf("flipped back: finished %v patches %+v", finished, m.patches[5])
+	}
+}
+
+func TestSyncFinishesInSpoolbookWhenArchivedInMaterials(t *testing.T) {
+	m := &fakeMaterials{stock: []MSpool{{Spool: match.Spool{ID: 5}}}}
+	r, links := runner(m)
+	ctx := context.Background()
+	var finished []string
+	r.Finish = func(_ context.Context, s spoolbook.Spool) error { finished = append(finished, s.String()); return nil }
+
+	_ = links.Put(ctx, bridgekit.Link{OutsideSpool: 5, Spool: spoolbook.Spool{Brand: "p", Filament: "pla", Spool: "1"}})
+	_ = r.SetState(ctx, State{Started: r.now()})
+	lib := spoolbook.Library{Filaments: []spoolbook.LibraryFilament{{
+		ID: "p/pla", Colors: []spoolbook.LibraryColor{{ID: "c"}}, Spools: []spoolbook.LibrarySpool{{ID: "1", Color: "c"}},
+	}}}
+
+	if _, err := r.Sync(ctx, lib); err != nil {
+		t.Fatal(err)
+	}
+
+	m.stock[0].Archived = true
+	for range 2 {
+		if _, err := r.Sync(ctx, lib); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !slices.Equal(finished, []string{"p/pla/1"}) {
+		t.Fatalf("finished %v, want once", finished)
+	}
+}

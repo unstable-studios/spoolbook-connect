@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,7 @@ const (
 	stateKey      = "twins/state"
 	pendingPrefix = "twins/pending/"
 	customPrefix  = "twins/custom/"
+	endsPrefix    = "twins/ends/"
 )
 
 // State is whether the first plan was applied or put off. Until it is,
@@ -98,6 +100,8 @@ type Runner struct {
 	Links     *bridgekit.Links
 	Materials Materials
 	Spoolbook Spoolbook
+	// Finish queues marking a spoolbook spool used up (the outbox).
+	Finish func(ctx context.Context, spool spoolbook.Spool) error
 	// Relinked runs after a link is made, as the link routes do.
 	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
 	// GTIN answers a catalogue package's GTIN, read through Materials'
@@ -167,6 +171,24 @@ func (r *Runner) Do(ctx context.Context, a Action, stock []MSpool) error {
 		return nil
 	case Merge:
 		return r.merge(ctx, a, stock)
+	case Archive:
+		archived, reason := true, "consumed"
+		if err := r.Materials.Patch(ctx, a.Materials, Patch{Archived: &archived, Reason: &reason}); err != nil {
+			return fmt.Errorf("archive spool %d, used up in spoolbook: %w", a.Materials, err)
+		}
+
+		return nil
+	case Finish:
+		s, err := parsePath(a.Spoolbook)
+		if err != nil {
+			return err
+		}
+
+		if r.Finish == nil {
+			return errors.New("not connected to spoolbook")
+		}
+
+		return r.Finish(ctx, s)
 	default:
 		return fmt.Errorf("%w: %s", ErrUnsupported, a.Kind)
 	}
@@ -400,6 +422,10 @@ func (r *Runner) Input(ctx context.Context, lib spoolbook.Library) (Input, error
 	}
 
 	in := Input{Materials: stock, Library: lib, Links: map[int64]string{}, Picks: state.Picks}
+
+	if in.Ends, err = r.ends(ctx); err != nil {
+		return Input{}, err
+	}
 	if r.GTIN != nil {
 		materialOf, known := map[string]string{}, map[string]string{}
 		for _, s := range stock {
@@ -444,7 +470,74 @@ func (r *Runner) Sync(ctx context.Context, lib spoolbook.Library) (Report, error
 		return Report{}, err
 	}
 
-	return r.run(ctx, Build(in), in.Materials, nil), nil
+	plan := Build(in)
+	rep := r.run(ctx, plan, in.Materials, nil)
+
+	if ctx.Err() != nil {
+		// stopped mid-run: actions not made must not count as carried
+		return rep, ctx.Err()
+	}
+
+	return rep, r.KeepEnds(ctx, plan, in.Ends, rep)
+}
+
+func endsKey(id int64) string { return endsPrefix + strconv.FormatInt(id, 10) }
+
+func (r *Runner) ends(ctx context.Context) (map[int64]Ends, error) {
+	keys, err := r.KV.List(ctx, endsPrefix)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[int64]Ends{}
+
+	for _, k := range keys {
+		id, err := strconv.ParseInt(strings.TrimPrefix(k, endsPrefix), 10, 64)
+		if err != nil {
+			continue
+		}
+
+		var e Ends
+		if err := bridgekit.GetJSON(ctx, r.KV, k, &e); err == nil {
+			out[id] = e
+		}
+	}
+
+	return out, nil
+}
+
+// KeepEnds stores each link's ends as the plan saw them, once its actions
+// are made: an end carried across counts as seen on both sides, and a link
+// whose action failed keeps what it had, so the next run tries again.
+func (r *Runner) KeepEnds(ctx context.Context, plan Plan, before map[int64]Ends, rep Report) error {
+	failed := map[int64]bool{}
+	for _, f := range rep.Failed {
+		failed[f.Action.Materials] = true
+	}
+
+	for id, now := range plan.Ends {
+		if failed[id] {
+			continue
+		}
+
+		for _, g := range plan.Groups {
+			for _, a := range g.Actions {
+				if a.Materials == id && (a.Kind == Archive || a.Kind == Finish) {
+					now = Ends{Archived: true, Finished: true, Path: now.Path}
+				}
+			}
+		}
+
+		if old, ok := before[id]; ok && old == now {
+			continue
+		}
+
+		if err := bridgekit.PutJSON(ctx, r.KV, endsKey(id), now); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Run makes a plan's actions, each on its own: one failing doesn't stop the

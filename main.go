@@ -126,6 +126,15 @@ func run() error {
 		KV: kv, Links: b.Links, Materials: materials, Relinked: b.Relinked, GTIN: materials.GTIN, Log: log,
 	}
 	b.NewSpool = poke
+	runner.Finish = func(ctx context.Context, s spoolbook.Spool) error {
+		if err := b.Outbox.Finished(ctx, s, true); err != nil {
+			return err
+		}
+
+		b.Wake()
+
+		return nil
+	}
 
 	var once sync.Once
 
