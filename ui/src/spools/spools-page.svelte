@@ -33,7 +33,7 @@
   import {
     apiOn,
     refusalCode,
-    refusalTitle,
+    refusalText,
     type LibraryRow,
     type PlanAnswer,
     type SpoolRow,
@@ -212,7 +212,7 @@
       toast.error(
         t('spoolbook.spools.linkFailed', {
           id: row.id,
-          why: refusalTitle(err) ?? t('spoolbook.tryAgainLater'),
+          why: refusalText(err, t),
         }),
       );
     } finally {
@@ -233,7 +233,7 @@
       toast.error(
         t('spoolbook.spools.unlinkFailed', {
           id: row.id,
-          why: refusalTitle(err) ?? t('spoolbook.tryAgainLater'),
+          why: refusalText(err, t),
         }),
       );
     } finally {

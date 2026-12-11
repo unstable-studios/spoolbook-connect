@@ -7,7 +7,7 @@
   import { Button, Skeleton, TilePanel } from '@prusa/connect-ui/primitives';
   import { moduleIcon, type CardProps } from '@prusa/connect-ui/slots';
 
-  import { apiOn, refusalCode, refusalTitle, type LibraryRow } from '../api';
+  import { apiOn, refusalCode, refusalText, type LibraryRow } from '../api';
   import { heldHost } from '../host';
   import { tally } from './grams';
 
@@ -35,7 +35,7 @@
     } catch (err) {
       if (refusalCode(err) === 'spoolbook-connect/not-set-up') {
         problem = 'not-set-up';
-        setUp = refusalTitle(err) ?? t('spoolbook.cards.grams.notSetUp');
+        setUp = refusalText(err, t);
       } else {
         problem = 'unread';
       }

@@ -300,7 +300,7 @@ func (rt *Routes) guarded(next http.HandlerFunc) http.HandlerFunc {
 
 		ok, err := rt.tokenOK(r.Context(), principal, r.URL.Query().Get("token"))
 		if err != nil {
-			refuse(w, http.StatusBadGateway, "store", "Can't read this module's store. Try again.")
+			refuse(w, http.StatusBadGateway, "store", "Connect couldn't read this module's data. Try again.")
 			return
 		}
 
@@ -325,7 +325,7 @@ func (rt *Routes) token(w http.ResponseWriter, r *http.Request) {
 
 	tok, err := rt.formToken(r.Context(), principal)
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "store", "Can't read this module's store. Try again.")
+		refuse(w, http.StatusBadGateway, "store", "Connect couldn't read this module's data. Try again.")
 		return
 	}
 

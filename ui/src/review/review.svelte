@@ -14,13 +14,16 @@
     Button,
     Card,
     CardContent,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
     Combobox,
     MaterialSwatch,
     Spinner,
   } from '@prusa/connect-ui/primitives';
 
   import {
-    refusalTitle,
+    refusalText,
     type Api,
     type Job,
     type LibraryRow,
@@ -61,7 +64,7 @@
   let queue: Promise<void> = Promise.resolve();
   let progress = $state<HTMLElement | undefined>(undefined);
   let result = $state<HTMLElement | undefined>(undefined);
-  let failed = $state<string | undefined>(undefined);
+  let failed = $state<{ title: string; text: string } | undefined>(undefined);
   /** Apply was pressed here, or a running one was found: its report shows. */
   let applied = $state(first.job?.state === 'running');
 
@@ -94,14 +97,14 @@
     return `${path ?? ''}${left}`;
   };
 
-  /** One line per kind: "Link 1 · Add 2 to Materials". */
+  /** What Apply does to a group: "adds 1 to Materials, links 2 pairs". */
   const summary = (g: PlanGroup): string => {
     const by: Record<string, number> = {};
     for (const a of g.actions) by[a.kind] = (by[a.kind] ?? 0) + 1;
 
     return Object.entries(by)
       .map(([kind, n]) => t(`spoolbook.review.kind.${kind}`, { count: n }))
-      .join(' · ');
+      .join(', ');
   };
 
   const actionLine = (a: PlanAction): string => {
@@ -163,7 +166,10 @@
       try {
         plan = await routes.picks(picks);
       } catch (err) {
-        failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+        failed = {
+          title: t('spoolbook.review.notSaved'),
+          text: refusalText(err, t),
+        };
         picks = plan.picks;
       } finally {
         unsaved -= 1;
@@ -231,7 +237,10 @@
       job = (await routes.apply()) ?? null;
       applied = true;
     } catch (err) {
-      failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+      failed = {
+        title: t('spoolbook.review.notApplied'),
+        text: refusalText(err, t),
+      };
     } finally {
       applying = false;
     }
@@ -244,7 +253,10 @@
       await routes.dismiss();
       onClose();
     } catch (err) {
-      failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+      failed = {
+        title: t('spoolbook.review.notClosed'),
+        text: refusalText(err, t),
+      };
     } finally {
       leaving = false;
     }
@@ -300,9 +312,21 @@
           </p>
           <ul class="list-disc ps-5">
             {#each job.report.failed as f, i (i)}
-              <li>{actionLine(f.action)}: {f.reason}</li>
+              <li>{actionLine(f.action)}</li>
             {/each}
           </ul>
+          <Collapsible>
+            <CollapsibleTrigger variant="row">
+              <span class="text-sm">{t('spoolbook.review.failedDetails')}</span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul class="list-disc ps-5 font-mono text-xs break-words">
+                {#each job.report.failed as f, i (i)}
+                  <li>{f.reason}</li>
+                {/each}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
         {/if}
       </AlertDescription>
     </Alert>
@@ -324,7 +348,8 @@
 
     {#if failed}
       <Alert variant="destructive">
-        <AlertDescription>{failed}</AlertDescription>
+        <AlertTitle>{failed.title}</AlertTitle>
+        <AlertDescription>{failed.text}</AlertDescription>
       </Alert>
     {/if}
 
@@ -374,7 +399,7 @@
                     spoolbook: g.spoolbook,
                     materials: g.materials,
                   })}
-                  · {summary(g)}
+                  → {summary(g)}
                 </div>
               </div>
               {#if undecided}
@@ -467,5 +492,8 @@
         {t('spoolbook.review.later')}
       </Button>
     </div>
+    <p class="text-sm text-muted-foreground">
+      {t('spoolbook.review.laterHelp')}
+    </p>
   </div>
 {/if}

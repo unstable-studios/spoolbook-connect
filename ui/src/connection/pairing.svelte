@@ -13,7 +13,7 @@
     ConfirmDialog,
   } from '@prusa/connect-ui/primitives';
 
-  import { refusalTitle, type Api, type Pairing } from '../api';
+  import { refusalText, type Api, type Pairing } from '../api';
   import { heldHost } from '../host';
 
   interface Props {
@@ -63,7 +63,7 @@
       await read();
       onChange();
     } catch (err) {
-      failed = refusalTitle(err) ?? t('spoolbook.tryAgainLater');
+      failed = refusalText(err, t);
     } finally {
       busy = false;
     }
