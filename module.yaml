@@ -1,6 +1,6 @@
 name: spoolbook
 kind: sink
-version: 0.3.2
+version: 0.3.3
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 title: Spoolbook
 summary: >-
@@ -73,5 +73,9 @@ ui:
         title: Filament left
         description: Grams left in the Spoolbook library, by material.
         icon: swatch-book
-        size: {w: 4, h: 4}
-        least: {w: 2, h: 3}
+        size:
+          w: 4
+          h: 4
+        least:
+          w: 2
+          h: 3

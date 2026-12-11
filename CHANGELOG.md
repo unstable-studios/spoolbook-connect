@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.3](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.2...v0.3.3) (2026-12-11)
+
+
+### Features
+
+* **ui:** add a dashboard card of grams left by material ([#66](https://github.com/unstable-studios/spoolbook-connect/issues/66)) ([84a412d](https://github.com/unstable-studios/spoolbook-connect/commit/84a412d3dcfcd73727c0097ac57174a798023870))
+* **ui:** show each tool's spoolbook spool on the printer's status tab ([#65](https://github.com/unstable-studios/spoolbook-connect/issues/65)) ([f51e28c](https://github.com/unstable-studios/spoolbook-connect/commit/f51e28cca719f5b8cb869c11798240a744b65e55))
+
+
+### Bug Fixes
+
+* write Spoolbook as a name, and give its page a book icon ([#68](https://github.com/unstable-studios/spoolbook-connect/issues/68)) ([637e537](https://github.com/unstable-studios/spoolbook-connect/commit/637e53756c46dc2372ba14860397b4bbea77456d))
+
+
+### Documentation
+
+* say what a rollback to 0.2.x drops ([#64](https://github.com/unstable-studios/spoolbook-connect/issues/64)) ([e492500](https://github.com/unstable-studios/spoolbook-connect/commit/e492500c924f681a23d1e789a3b8478643f41d03))
+
 ## [0.3.2](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.1...v0.3.2) (2026-12-11)
 
 
