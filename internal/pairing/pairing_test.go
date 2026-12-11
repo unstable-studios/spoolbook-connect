@@ -276,9 +276,19 @@ func TestUnpairStopsAndRevokesOnceSpoolbookAnswers(t *testing.T) {
 
 	_ = bridgekit.PutJSON(ctx, h.kv, pairedKey, Paired{URL: h.m.URL, Token: token, Library: library})
 
-	waits := make(chan struct{})
+	// the revoke loop's wait returns only once spoolbook is back, so its
+	// retry is the one that succeeds; a second wait is a failed retry
+	waiting, back := make(chan struct{}), make(chan struct{})
+	var waits atomic.Int32
 	h.m.Wait = func(ctx context.Context, _ time.Duration) bool {
-		waits <- struct{}{}
+		if waits.Add(1) > 1 {
+			t.Error("waited again after spoolbook was back")
+			return false
+		}
+
+		close(waiting)
+		<-back
+
 		return ctx.Err() == nil
 	}
 
@@ -294,8 +304,9 @@ func TestUnpairStopsAndRevokesOnceSpoolbookAnswers(t *testing.T) {
 		t.Fatal("the pairing is kept")
 	}
 
-	<-waits // spoolbook was down: it waits, then spoolbook is back
+	<-waiting // spoolbook was down: it waits, then spoolbook is back
 	f.down.Store(false)
+	close(back)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for f.revokes.Load() == 0 {
