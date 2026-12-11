@@ -15,6 +15,8 @@ import (
 // LibraryReader reads the spoolbook library this module sends to.
 type LibraryReader interface {
 	Library(ctx context.Context, since int) (spoolbook.Library, error)
+	// SpoolPage is the address of a spool's page in spoolbook.
+	SpoolPage(s spoolbook.Spool) string
 }
 
 // LibraryFresh is how long a library read answers GET /library before it is

@@ -123,5 +123,17 @@
   "spoolbook.review.start": "Start sync",
   "spoolbook.review.unweighed": "{count, plural, one {# spoolbook spool has no weight. Weigh it in spoolbook to add it to Materials.} other {# spoolbook spools have no weight. Weigh them in spoolbook to add them to Materials.}}",
   "spoolbook.review.appliedDone": "{count, plural, one {# change made} other {# changes made}}",
-  "spoolbook.review.appliedFailed": "{count, plural, one {# change failed. It's retried automatically.} other {# changes failed. They're retried automatically.}}"
+  "spoolbook.review.appliedFailed": "{count, plural, one {# change failed. It's retried automatically.} other {# changes failed. They're retried automatically.}}",
+  "spoolbook.printer.extruder": "Extruder",
+  "spoolbook.printer.tool": "Tool {n}",
+  "spoolbook.printer.slot": "Slot {n}",
+  "spoolbook.printer.noSpool": "No spool",
+  "spoolbook.printer.unknownMaterial": "Unknown material",
+  "spoolbook.printer.left": "{grams} g left",
+  "spoolbook.printer.open": "Open in spoolbook",
+  "spoolbook.printer.link": "Link spool",
+  "spoolbook.printer.noTools": "No tools reported",
+  "spoolbook.printer.loading": "Loading tools",
+  "spoolbook.printer.unread.title": "Couldn't read the tools",
+  "spoolbook.printer.unread.body": "Check that Materials is running, then try again."
 }

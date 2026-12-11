@@ -472,3 +472,17 @@ func TestCreateRefusedTokenPauses(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestSpoolPage(t *testing.T) {
+	t.Parallel()
+
+	c, err := New("https://spoolbook.example/base", testToken, testLibrary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := c.SpoolPage(Spool{Brand: "prusament", Filament: "pla", Spool: "s1"})
+	if got != "https://spoolbook.example/base/app/spool/prusament/pla/s1?library="+testLibrary {
+		t.Errorf("page = %s", got)
+	}
+}

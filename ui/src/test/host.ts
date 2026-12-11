@@ -31,6 +31,7 @@ export interface Registered {
   pages: Record<string, Component>;
   components: Record<string, Component<never>>;
   deviceCard: Record<string, Component<SectionProps['device-card']>>;
+  deviceSection: Record<string, Component<SectionProps['device-section']>>;
   settings: Record<string, Component<SectionProps['settings']>>;
 }
 
@@ -100,6 +101,7 @@ export const stubHost = (
     pages: {},
     components: {},
     deviceCard: {},
+    deviceSection: {},
     settings: {},
   };
 
@@ -145,6 +147,10 @@ export const stubHost = (
         if (slot === 'device-card') {
           registered.deviceCard[id] = component as Component<
             SectionProps['device-card']
+          >;
+        } else if (slot === 'device-section') {
+          registered.deviceSection[id] = component as Component<
+            SectionProps['device-section']
           >;
         } else {
           registered.settings[id] = component as Component<

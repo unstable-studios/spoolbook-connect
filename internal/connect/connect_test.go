@@ -186,12 +186,18 @@ type fakeCaller struct {
 	spools [][]bridge.MaterialsSpool
 	seen   []routesapi.CallParams
 	status int
+	// raw, when set, is the answer to every call.
+	raw string
 }
 
 func (f *fakeCaller) Call(_ context.Context, p routesapi.CallParams) (routesapi.Response, error) {
 	f.seen = append(f.seen, p)
 	if f.status != 0 {
 		return routesapi.Response{Status: f.status, Body: []byte(`{"code":"materials/x"}`)}, nil
+	}
+
+	if f.raw != "" {
+		return routesapi.Response{Status: 200, Body: []byte(f.raw)}, nil
 	}
 
 	q, _ := url.ParseQuery(p.Query)
@@ -410,6 +416,10 @@ func (f *fakeLibrary) Library(_ context.Context, since int) (spoolbook.Library, 
 	return f.lib, nil
 }
 
+func (f *fakeLibrary) SpoolPage(s spoolbook.Spool) string {
+	return "https://spoolbook.example/app/spool/" + s.String()
+}
+
 func grams(g float64) *float64 { return &g }
 
 func testLibraryOf() spoolbook.Library {
@@ -542,6 +552,8 @@ type slowLibrary struct {
 	mu      sync.Mutex
 	reads   int
 }
+
+func (*slowLibrary) SpoolPage(spoolbook.Spool) string { return "" }
 
 func (s *slowLibrary) Library(context.Context, int) (spoolbook.Library, error) {
 	s.mu.Lock()

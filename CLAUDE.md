@@ -50,7 +50,7 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
   `spoolRenames`). No SDK imports.
 - `pkg/spoolbook`: the token API client. No SDK imports.
 - `ui/`: the browser half, Svelte 5 on Connect's `@prusa/connect-ui` (Spools
-  page, Connection tab), registered in `ui/src/index.ts` and
+  page, Connection tab, printer section), registered in `ui/src/index.ts` and
   declared under `ui.contributes` in `module.yaml`. `client/` is generated
   from `openapi.json` (`generate-client-sdk -module`); regenerate it when a
   route changes. UI text goes through `host.t` and `ui/src/locales/en.json`.
