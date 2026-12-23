@@ -1,6 +1,6 @@
 name: spoolbook
 kind: sink
-version: 0.3.6
+version: 0.3.7
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 title: Spoolbook
 summary: >-
@@ -48,7 +48,8 @@ options:
     type: secret
     summary: >-
       A library token from Spoolbook, under Manage libraries, then API tokens,
-      with Access set to “Update, list and add spools”. Leave it empty to pair from the Connection tab instead.
+      with Access set to “Update, list and add spools”. Leave it empty to pair
+      from the Connection tab instead.
   - key: library
     type: string
     summary: >-
