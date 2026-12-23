@@ -8,7 +8,7 @@
 # WORK, CORE and MOD set). Build the browser half first to install it too:
 #
 #   git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/prusa3d/prusa-connect.git .core
-#   podman run --rm -v "$PWD":/mod:Z -v "$PWD/.core":/core:Z -v gomod:/go/pkg/mod \
+#   podman run --rm --pull=newer -v "$PWD":/mod:Z -v "$PWD/.core":/core:Z -v gomod:/go/pkg/mod \
 #     docker.io/library/golang:1.27 sh /mod/e2e/run.sh
 #
 # The demo's printers report no filament use, so every print goes with

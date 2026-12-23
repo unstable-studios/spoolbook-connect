@@ -10,7 +10,7 @@ unstable-studios/spoolbook#239.
 Go isn't installed on the maintainer's host; use podman:
 
 ```bash
-podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
+podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
 sh scripts/release.sh            # release/ and the .tar.gz Connect installs (inside the container)
 sh e2e/run.sh                    # end to end against Connect's demo; see the header for the podman line
 sh scripts/ui-deps.sh            # once: Connect's @prusa packages, built from a checkout (not on npm)

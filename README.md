@@ -125,8 +125,8 @@ To install from the Extensions page instead, name the unpacked release under
 Restart Connect if it was running.
 
 Building it yourself: `sh scripts/ui-deps.sh` once, then
-`sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs Go 1.27.4
-or later, Node 22 and pnpm 11).
+`sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs the Go
+version in `go.mod` or later, Node 22 and pnpm 11).
 
 ## Set up
 
@@ -364,7 +364,7 @@ Not verified yet:
 ## Development
 
 ```sh
-podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
+podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
 ```
 
 - `main.go`: the SDK glue (handshake, settings, event stream, routes).
