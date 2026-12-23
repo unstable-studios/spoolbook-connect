@@ -106,10 +106,17 @@
     {/if}
 
     {#if status?.setup}
+      {@const scope = status.setup_code === 'token-scope'}
       <Alert variant="warning" data-part="setup">
-        <AlertTitle>{t('spoolbook.connection.setUp.title')}</AlertTitle>
+        <AlertTitle>
+          {t(
+            scope
+              ? 'spoolbook.connection.tokenScope.title'
+              : 'spoolbook.connection.setUp.title',
+          )}
+        </AlertTitle>
         <AlertDescription>
-          <p>{status.setup}</p>
+          <p>{scope ? t('spoolbook.errors.tokenScope') : status.setup}</p>
         </AlertDescription>
       </Alert>
     {/if}

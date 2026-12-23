@@ -125,8 +125,8 @@ To install from the Extensions page instead, name the unpacked release under
 Restart Connect if it was running.
 
 Building it yourself: `sh scripts/ui-deps.sh` once, then
-`sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs Go 1.27.4
-or later, Node 22 and pnpm 11).
+`sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs the Go
+version in `go.mod` or later, Node 22 and pnpm 11).
 
 ## Set up
 
@@ -141,8 +141,11 @@ or later, Node 22 and pnpm 11).
    for pairing again. Pairing talks to `spoolbook_url`, which is
    `https://spoolbook.unstablestudios.com` unless you run your own.
 2. **Or enter a token instead.** Make one in Spoolbook under Manage
-   libraries, API tokens, and enter it with the library id under Settings,
-   Extensions, Spoolbook, Settings (or in the instance's `config:` block).
+   libraries, API tokens, with **Access** set to “Update, list and add
+   spools”, and enter it with the library id under Settings, Extensions,
+   Spoolbook, Settings (or in the instance's `config:` block). A token with
+   any other Access can't list the library: the Spools page and the
+   Connection tab say so, and nothing is linked or twinned.
    **Set up Prusa Connect** in Spoolbook's API tokens card copies the
    library id and address:
 
@@ -153,8 +156,7 @@ or later, Node 22 and pnpm 11).
    | `spoolbook_url` | `https://spoolbook.unstablestudios.com` unless you run your own | `https://spoolbook.unstablestudios.com` |
 
    Settings win: while a token is entered, pairing is off, and removing it
-   (then restarting the module) brings it back. A library id alone is
-   ignored. Connecting to a different library than last time clears the
+   brings it back. A library id alone is ignored. Connecting to a different library than last time clears the
    links, the updates waiting and the twins, and the first sync is reviewed
    again. None is required, so the
    module starts on a fresh install and the **Connection** tab and
@@ -361,7 +363,7 @@ Not verified yet:
 ## Development
 
 ```sh
-podman run --rm -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
+podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27 go test ./...
 ```
 
 - `main.go`: the SDK glue (handshake, settings, event stream, routes).

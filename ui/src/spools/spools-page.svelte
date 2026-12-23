@@ -61,8 +61,10 @@
   let spools = $state<SpoolRow[] | undefined>(undefined);
   let spoolsFailed = $state(false);
   let library = $state<LibraryRow[]>([]);
-  /** Why linking is off: not set up, or spoolbook unreadable. */
-  let libraryProblem = $state<'not-set-up' | 'unread' | undefined>(undefined);
+  /** Why linking is off: not set up, the token's Access, or no answer. */
+  let libraryProblem = $state<
+    'not-set-up' | 'token-scope' | 'unread' | undefined
+  >(undefined);
   let libraryRead = $state(false);
   /** spoolbook didn't answer the last read: the library is as read before. */
   let libraryStale = $state(false);
@@ -89,6 +91,13 @@
     }
   };
 
+  const problemOf = (code: string | undefined) => {
+    if (code === 'spoolbook-connect/not-set-up') return 'not-set-up';
+    if (code === 'spoolbook-connect/token-scope') return 'token-scope';
+
+    return 'unread';
+  };
+
   const readLibrary = async () => {
     try {
       const answer = await routes.library(host.signal);
@@ -96,10 +105,7 @@
       libraryStale = answer.stale;
       libraryProblem = undefined;
     } catch (err) {
-      libraryProblem =
-        refusalCode(err) === 'spoolbook-connect/not-set-up'
-          ? 'not-set-up'
-          : 'unread';
+      libraryProblem = problemOf(refusalCode(err));
     } finally {
       libraryRead = true;
     }
@@ -313,6 +319,10 @@
   {#if libraryProblem === 'not-set-up'}
     <Alert variant="warning" data-part="not-set-up">
       <AlertDescription>{t('spoolbook.spools.notSetUp')}</AlertDescription>
+    </Alert>
+  {:else if libraryProblem === 'token-scope'}
+    <Alert variant="warning" data-part="token-scope">
+      <AlertDescription>{t('spoolbook.errors.tokenScope')}</AlertDescription>
     </Alert>
   {:else if libraryProblem === 'unread'}
     <Alert variant="destructive" data-part="library-unread">

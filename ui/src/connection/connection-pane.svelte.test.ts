@@ -55,6 +55,25 @@ describe('the connection tab', () => {
       .toBeInTheDocument();
   });
 
+  it("says what to do about a token's Access", async () => {
+    await opened([
+      {
+        status: 200,
+        body: { ...STATUS, setup: 'server text', setup_code: 'token-scope' },
+      },
+    ]);
+
+    await expect
+      .element(page.getByText('Not syncing spools'))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Access isn't “Update, list and add spools”/))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText('Not sending yet'))
+      .not.toBeInTheDocument();
+  });
+
   it('says Spoolbook refuses the token, and what to fix', async () => {
     await opened([
       {

@@ -216,10 +216,11 @@ config. If `token` or `library` is set, the options win and the Connection tab s
 set them (no Connect button). `spoolbook_url` is also where pairing goes.
 
 Status on the Connection tab comes from #37's setup check, moved onto a real route:
-`GET /api/libraries/:id/token` in Spoolbook answers `{library: {id, name}, token: {id, name}}`
-(401 when refused), replacing #37's `_check/_check/_check` probe. Tokens act as their maker and
-have no role; once scopes exist (phase 3, spoolbook#575) it also answers the token's `scope`,
-which is how the module learns whether it may list or create.
+`GET /api/libraries/:id/token` in Spoolbook answers `{library: {id, name}, token: {id, name,
+scope}}` (401 when refused), replacing #37's `_check/_check/_check` probe. Tokens act as their
+maker and have no role. `scope` (spoolbook#575) is how the module learns whether it may list and
+create: an `update` or `station` token is told to make one whose Access is “Update, list and add
+spools”.
 
 ### 3. The OPT cross-reference in Spoolbook
 
@@ -365,21 +366,15 @@ a way for a module to report a status condition on the Extensions page.
   spools that moved (Spoolbook's `moved_from`, the same resolution the update route uses), and the
   module rewrites those links in place before planning twins, so a merged or renamed filament never
   looks untwinned. No store migration.
-- **Token scope.** Spoolbook's token table gains a scope. Tokens made by pairing get `bridge`
-  (update, list, create); tokens made by hand under Manage libraries keep update only unless the
-  person picks `bridge` when creating one. Existing tokens are update only, so nothing gains power
-  silently.
+- **Token scope** (spoolbook#575). Tokens made by pairing a server get `bridge` (update, list,
+  create); tokens made by hand under Manage libraries are `update` only unless another Access is
+  picked. Tokens made before scopes are `bridge` (Mike's call on spoolbook#575).
 
 ## After the design review (2026-12-10)
 
 An `unst:reviewer` pass over this document found the points below. The pairing points are in
 section 2 above. These are still open:
 
-- **Token scope ships with the list route (Mike's call).** Phase 1 lets every existing library
-  token read the whole library through `GET /api/libraries/:id/spools` (spoolbook#580), which
-  breaks "nothing gains power silently" above. Either the scope column (spoolbook#575) moves into
-  phase 1 with the list route, so existing tokens stay update-only and a list needs `bridge`, or
-  update tokens may read their library and this document says so.
 - **Merging a hand twin into a tag-read spool is often refused.** Materials refuses a merge of
   anything but a manual spool into a printer spool of the same material
   (`materials/MERGE_REFUSED`), and a manual spool on a tool (`materials/SPOOL_ASSIGNED`). A twin

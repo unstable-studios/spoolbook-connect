@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
@@ -379,7 +380,13 @@ func (r *Runner) custom(ctx context.Context, c Custom) (string, error) {
 type Failure struct {
 	Action Action `json:"action"`
 	Reason string `json:"reason"`
+	// Code is CodeTokenScope when the token's Access refused it, so the
+	// page words it itself.
+	Code string `json:"code,omitempty"`
 }
+
+// CodeTokenScope marks a refusal for the token's Access.
+const CodeTokenScope = "token-scope"
 
 // Report is what a run did.
 type Report struct {
@@ -698,6 +705,11 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	res, err := sb.Create(ctx, send)
 	if err != nil {
 		for _, a := range sent {
+			if spoolbook.InsufficientScope(err) {
+				rep.Failed = append(rep.Failed, Failure{Action: a, Reason: setup.TokenScope, Code: CodeTokenScope})
+				continue
+			}
+
 			fail(a, err.Error())
 		}
 

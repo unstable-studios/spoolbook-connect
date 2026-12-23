@@ -7,6 +7,7 @@
   "spoolbook.errors.signedOut": "Signed out of Connect. Sign in and try again.",
   "spoolbook.errors.network": "Couldn't reach Connect. Check the connection and try again.",
   "spoolbook.errors.unknown": "Reload the page and try again.",
+  "spoolbook.errors.tokenScope": "Library token's Access isn't “Update, list and add spools”. Create one with it in Spoolbook's Manage libraries and enter it in Settings, or clear the token to pair.",
   "spoolbook.settings.address": "Spoolbook address",
   "spoolbook.settings.library": "Library ID",
   "spoolbook.settings.token": "Library token",
@@ -21,6 +22,7 @@
   "spoolbook.connection.paused.token": "Spoolbook doesn't take the token. Check the token and library ID on the Settings tab.",
   "spoolbook.connection.paused.moved": "The Spoolbook address redirects. Enter the address it moved to on the Settings tab.",
   "spoolbook.connection.paused.other": "Spoolbook answered {status}. Updates wait until it takes them.",
+  "spoolbook.connection.tokenScope.title": "Not syncing spools",
   "spoolbook.connection.converting.title": "Converting stored links",
   "spoolbook.connection.unread.title": "Couldn't read the status",
   "spoolbook.connection.unread.body": "Restart the extension under Settings, Extensions, then try again.",
@@ -157,6 +159,7 @@
   "spoolbook.cards.grams.empty": "No spools yet",
   "spoolbook.cards.grams.usedUp": "Every spool used up",
   "spoolbook.cards.grams.noWeight": "No weight",
+  "spoolbook.cards.grams.tokenScope": "Library token can't list spools",
   "spoolbook.cards.grams.unnamed": "No material",
   "spoolbook.cards.grams.stale": "Spoolbook isn't answering. Grams are from its last answer."
 }

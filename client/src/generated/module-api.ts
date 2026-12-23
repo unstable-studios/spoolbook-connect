@@ -466,6 +466,8 @@ export interface components {
         Failure: {
             action: components["schemas"]["PlanAction"];
             reason: string;
+            /** @description "token-scope" when the token's Access refused it. Absent otherwise. */
+            code?: string;
         };
         Report: {
             done: number;
@@ -650,7 +652,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description spoolbook-connect/not-set-up: the settings aren't entered or Spoolbook refuses them; the title says what to fix. */
+            /** @description spoolbook-connect/not-set-up or /token-scope: the settings aren't entered or Spoolbook refuses them, or the token's Access doesn't allow listing and adding spools; the title says what to fix. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -941,7 +943,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlanAnswer"];
                 };
             };
-            /** @description spoolbook-connect/not-set-up: no library is connected, or Spoolbook refuses the settings. */
+            /** @description spoolbook-connect/not-set-up or /token-scope: no library is connected, Spoolbook refuses the settings, or the token's Access doesn't allow listing and adding spools. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1005,7 +1007,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/running or /not-set-up: an apply is running, or no library is connected. */
+            /** @description spoolbook-connect/running, /not-set-up or /token-scope: an apply is running, no library is connected, or the token's Access doesn't allow listing and adding spools. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1159,7 +1161,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/not-set-up: no library is connected, or Spoolbook refuses the settings. */
+            /** @description spoolbook-connect/not-set-up or /token-scope: no library is connected, Spoolbook refuses the settings, or the token's Access doesn't allow listing and adding spools. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1291,7 +1293,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description spoolbook-connect/linked, /not-free, /planned, /running or /not-set-up: the spool is linked already, isn't in stock, the next sync links it, the first sync is running, or no library is connected. */
+            /** @description spoolbook-connect/linked, /not-free, /planned, /running, /not-set-up or /token-scope: the spool is linked already, isn't in stock, the next sync links it, the first sync is running, no library is connected, or the token's Access doesn't allow listing and adding spools. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1338,12 +1340,14 @@ export interface operations {
                     "application/json": {
                         /** @description The Spoolbook host, empty while the settings can't be read. */
                         spoolbook: string;
-                        /** @description What to fix in Settings before anything is sent: a token or library not entered yet, or one Spoolbook refuses. Absent once Spoolbook takes them. */
+                        /** @description What to fix in Settings: a token or library not entered yet, one Spoolbook refuses, or a token whose Access doesn't allow listing and adding spools (setup_code token-scope; amounts and prints still send). Absent when there is nothing to fix. */
                         setup?: string;
                         /** @description Queued updates, oldest first. */
                         pending: Record<string, never>[];
                         /** @description Each print in progress, with each tool's spool at its start. */
                         printing: Record<string, never>[];
+                        /** @description "token-scope" when setup is about the token's Access. Absent otherwise. */
+                        setup_code?: string;
                         /** @description Why the stored links and queue can't be converted yet, while nothing goes. Absent otherwise. */
                         converting?: string;
                         /** @description While Spoolbook refuses the setup (token, role, address): why, and until when nothing goes. */

@@ -47,8 +47,8 @@ options:
   - key: token
     type: secret
     summary: >-
-      A library token from Spoolbook, under Manage libraries, then API tokens.
-      Leave it empty to pair from the Connection tab instead.
+      A library token from Spoolbook, under Manage libraries, then API tokens,
+      with Access set to “Update, list and add spools”. Leave it empty to pair from the Connection tab instead.
   - key: library
     type: string
     summary: >-
