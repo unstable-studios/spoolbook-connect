@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.7](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.6...v0.3.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **setup:** tell an update-only token what to fix ([#81](https://github.com/unstable-studios/spoolbook-connect/issues/81)) ([ec8e997](https://github.com/unstable-studios/spoolbook-connect/commit/ec8e997f9a41aca0276221f7ff616174ae24a0b6))
+
+
+### Miscellaneous
+
+* **deps:** update go module directive to v1.27.5 ([#78](https://github.com/unstable-studios/spoolbook-connect/issues/78)) ([dda7121](https://github.com/unstable-studios/spoolbook-connect/commit/dda71216a7a51a84630c3dbe3faa664c4b07d332))
+
 ## [0.3.6](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.5...v0.3.6) (2026-12-11)
 
 
