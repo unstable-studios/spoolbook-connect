@@ -156,8 +156,7 @@ version in `go.mod` or later, Node 22 and pnpm 11).
    | `spoolbook_url` | `https://spoolbook.unstablestudios.com` unless you run your own | `https://spoolbook.unstablestudios.com` |
 
    Settings win: while a token is entered, pairing is off, and removing it
-   (then restarting the module) brings it back. A library id alone is
-   ignored. Connecting to a different library than last time clears the
+   brings it back. A library id alone is ignored. Connecting to a different library than last time clears the
    links, the updates waiting and the twins, and the first sync is reviewed
    again. None is required, so the
    module starts on a fresh install and the **Connection** tab and

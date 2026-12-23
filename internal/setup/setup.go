@@ -33,9 +33,8 @@ const (
 	PairRefused      = "Spoolbook refused this pairing's token. Disconnect and pair again."
 	// TokenScope uses the words of spoolbook's Manage libraries. It is also
 	// spoolbook.errors.tokenScope in ui/src/locales/en.json.
-	TokenScope = "Library token's Access isn't “Update, list and add spools”. In Spoolbook, under Manage libraries, " +
-		"create a token with that Access and enter it under Settings, Extensions, Spoolbook, Settings. " +
-		"Or clear the token, restart the extension and pair."
+	TokenScope = "Library token's Access isn't “Update, list and add spools”. " +
+		"Create one with it in Spoolbook's Manage libraries and enter it in Settings, or clear the token to pair."
 )
 
 // Waits are how long Probe waits between checks: while spoolbook can't

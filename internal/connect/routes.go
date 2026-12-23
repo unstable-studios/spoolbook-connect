@@ -72,8 +72,7 @@ type Routes struct {
 	// converting is why the stored records aren't converted yet, empty for
 	// none.
 	converting atomic.Pointer[string]
-	// setup is what to fix in Settings before anything is sent, empty for
-	// none.
+	// setup is what to fix in Settings, empty for none.
 	setup atomic.Pointer[string]
 
 	keyMu sync.Mutex
@@ -94,8 +93,8 @@ func (rt *Routes) convertingNow() string {
 	return ""
 }
 
-// SetSetup sets what to fix in Settings before anything is sent, empty once
-// spoolbook takes the settings. The page and the status show it.
+// SetSetup sets what to fix in Settings, empty for nothing. The page and the
+// status show it.
 func (rt *Routes) SetSetup(why string) { rt.setup.Store(&why) }
 
 // Setup is what to fix in Settings, empty for nothing.
@@ -596,8 +595,9 @@ type Status struct {
 	// Library is the library spoolbook says the token belongs to, once it
 	// has taken the token.
 	Library *LibraryName `json:"library,omitempty"`
-	// Setup is set while the settings keep anything from going: a token or
-	// library not entered yet, or one spoolbook refuses. It says what to fix.
+	// Setup says what to fix in Settings: a token or library not entered yet,
+	// one spoolbook refuses, or a token whose Access doesn't allow listing and
+	// adding spools (amounts and prints still send with that one).
 	Setup string `json:"setup,omitempty"`
 	// SetupCode is "token-scope" when Setup is about the token's Access, so
 	// the page words it itself.

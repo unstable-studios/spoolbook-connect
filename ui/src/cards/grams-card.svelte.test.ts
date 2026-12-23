@@ -105,6 +105,24 @@ describe('the grams card', () => {
       .toBeInTheDocument();
   });
 
+  it("says in short that the token's Access can't list", async () => {
+    await placed([
+      {
+        status: 409,
+        contentType: 'application/problem+json',
+        body: {
+          code: 'spoolbook-connect/token-scope',
+          status: 409,
+          title: 'server text',
+        },
+      },
+    ]);
+
+    await expect
+      .element(page.getByText("Library token can't list spools"))
+      .toBeInTheDocument();
+  });
+
   it("says Spoolbook can't be read, and reads again on Try again", async () => {
     const stub = await placed([
       {

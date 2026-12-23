@@ -34,12 +34,13 @@
       problem = undefined;
     } catch (err) {
       const code = refusalCode(err);
-      if (
-        code === 'spoolbook-connect/not-set-up' ||
-        code === 'spoolbook-connect/token-scope'
-      ) {
+      if (code === 'spoolbook-connect/not-set-up') {
         problem = 'not-set-up';
         setUp = refusalText(err, t);
+      } else if (code === 'spoolbook-connect/token-scope') {
+        // the card's own words: the whole sentence doesn't fit a small tile
+        problem = 'not-set-up';
+        setUp = t('spoolbook.cards.grams.tokenScope');
       } else {
         problem = 'unread';
       }
