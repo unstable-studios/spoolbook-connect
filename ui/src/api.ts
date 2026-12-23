@@ -145,6 +145,7 @@ const plain: Record<string, string> = {
   'spoolbook-connect/body': 'spoolbook.errors.outOfDate',
   'spoolbook-connect/spool': 'spoolbook.errors.outOfDate',
   'spoolbook-connect/signed-out': 'spoolbook.errors.signedOut',
+  'spoolbook-connect/token-scope': 'spoolbook.errors.tokenScope',
 };
 
 /**

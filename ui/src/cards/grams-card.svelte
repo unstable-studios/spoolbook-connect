@@ -33,7 +33,11 @@
       stale = answer.stale;
       problem = undefined;
     } catch (err) {
-      if (refusalCode(err) === 'spoolbook-connect/not-set-up') {
+      const code = refusalCode(err);
+      if (
+        code === 'spoolbook-connect/not-set-up' ||
+        code === 'spoolbook-connect/token-scope'
+      ) {
         problem = 'not-set-up';
         setUp = refusalText(err, t);
       } else {

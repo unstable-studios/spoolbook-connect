@@ -31,6 +31,11 @@ const (
 	Unreachable      = "Can't check the token with Spoolbook. Trying again."
 	StoreDown        = "Can't read this module's records. Restart the module in Connect."
 	PairRefused      = "Spoolbook refused this pairing's token. Disconnect and pair again."
+	// TokenScope uses the words of spoolbook's Manage libraries. It is also
+	// spoolbook.errors.tokenScope in ui/src/locales/en.json.
+	TokenScope = "Library token's Access isn't “Update, list and add spools”. In Spoolbook, under Manage libraries, " +
+		"create a token with that Access and enter it under Settings, Extensions, Spoolbook, Settings. " +
+		"Or clear the token, restart the extension and pair."
 )
 
 // Waits are how long Probe waits between checks: while spoolbook can't
@@ -85,19 +90,27 @@ type Checker interface {
 }
 
 // Probe checks the token until spoolbook takes it, and reports what to fix
-// (empty once it's taken). It only reports: delivery runs beside it, and the
-// outbox pauses on a refusal as it always has. A 429 that asks for longer
-// than the next retry gets it. A refusal is checked again too, because it can
-// clear with no change here (a role given back in spoolbook). Once the
-// token is taken it hands taken (if set) who spoolbook says it is, and
-// returns true; it returns false when ctx ends.
+// (empty once it's taken, TokenScope for one that can't list and add). It
+// only reports: delivery runs beside it, and the outbox pauses on a refusal
+// as it always has. A 429 that asks for longer than the next retry gets it.
+// A refusal is checked again too, because it can clear with no change here
+// (a role given back in spoolbook). Once the token is taken it hands taken
+// (if set) who spoolbook says it is, and returns true; it returns false when
+// ctx ends.
 func Probe(ctx context.Context, c Checker, report func(string), taken func(spoolbook.Self), log *slog.Logger, w Waits) bool {
 	retry, refused := w.Retry, w.Refused
 
 	for {
 		self, err := c.Self(ctx)
 		if err == nil {
-			report("")
+			// no scope: a spoolbook from before them, whose tokens do both
+			switch self.Token.Scope {
+			case spoolbook.ScopeUpdate, spoolbook.ScopeStation:
+				report(TokenScope)
+				log.Warn("the token can't list and add spools", "scope", self.Token.Scope)
+			default:
+				report("")
+			}
 
 			if taken != nil {
 				taken(self)

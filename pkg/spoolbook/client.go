@@ -338,7 +338,28 @@ type Self struct {
 	Token struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
+		// Scope is what the token may do: ScopeUpdate, ScopeBridge or
+		// ScopeStation. Empty from a spoolbook from before scopes.
+		Scope string `json:"scope"`
 	} `json:"token"`
+}
+
+// A library token's scopes. Twins need both listing the library's spools and
+// adding spools, which only ScopeBridge allows.
+const (
+	// ScopeUpdate records amounts, prints and tools only.
+	ScopeUpdate = "update"
+	ScopeBridge = "bridge"
+	// ScopeStation adds spools but can't list them.
+	ScopeStation = "station"
+)
+
+// InsufficientScope says err is spoolbook refusing a call the token's scope
+// doesn't allow.
+func InsufficientScope(err error) bool {
+	var e *Error
+
+	return errors.As(err, &e) && e.Status == http.StatusForbidden && e.Code == "insufficient_scope"
 }
 
 // Library is a library's spools as a bridge reads them:

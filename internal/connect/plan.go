@@ -7,8 +7,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/internal/twins"
+	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
 
 // PlanColor is a spoolbook color a person can pick for a Materials material.
@@ -53,8 +53,7 @@ func (rt *Routes) planNow(w http.ResponseWriter, r *http.Request) (PlanAnswer, b
 		return PlanAnswer{}, false
 	}
 
-	if why := rt.Setup(); why != "" && why != setup.Unreachable {
-		refuse(w, http.StatusConflict, "not-set-up", why)
+	if rt.refuseSetup(w) {
 		return PlanAnswer{}, false
 	}
 
@@ -63,6 +62,9 @@ func (rt *Routes) planNow(w http.ResponseWriter, r *http.Request) (PlanAnswer, b
 	switch {
 	case err == errNotSetUp:
 		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
+		return PlanAnswer{}, false
+	case spoolbook.InsufficientScope(err):
+		refuseScope(w)
 		return PlanAnswer{}, false
 	case err != nil || stale:
 		// a plan from an old read could add twins spoolbook already has
@@ -150,8 +152,7 @@ func (rt *Routes) apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if why := rt.Setup(); why != "" && why != setup.Unreachable {
-		refuse(w, http.StatusConflict, "not-set-up", why)
+	if rt.refuseSetup(w) {
 		return
 	}
 
@@ -161,6 +162,9 @@ func (rt *Routes) apply(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == errNotSetUp:
 		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
+		return
+	case spoolbook.InsufficientScope(err):
+		refuseScope(w)
 		return
 	case err != nil || stale:
 		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")

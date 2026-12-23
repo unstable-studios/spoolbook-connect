@@ -25,6 +25,7 @@ import (
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
 	"github.com/unstable-studios/spoolbook-connect/internal/pairing"
+	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/internal/twins"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
@@ -426,6 +427,9 @@ func (rt *Routes) createSpool(w http.ResponseWriter, r *http.Request) {
 	case err == errNotSetUp:
 		refuse(w, http.StatusConflict, "not-set-up", "Connect a library first.")
 		return
+	case spoolbook.InsufficientScope(err):
+		refuseScope(w)
+		return
 	case err != nil || stale:
 		refuse(w, http.StatusBadGateway, "spoolbook", "Can't read the library from Spoolbook. Try again in a minute.")
 		return
@@ -450,6 +454,10 @@ func (rt *Routes) createSpool(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, twins.ErrApplying):
 		refuse(w, http.StatusConflict, "running", "The first sync is running. Try again when it finishes.")
+		return
+	case spoolbook.InsufficientScope(err):
+		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
+		refuseScope(w)
 		return
 	case errors.Is(err, twins.ErrNoSpoolbook):
 		rt.log().Warn("could not add the spool to spoolbook", "spool", id, "error", err)
@@ -591,6 +599,9 @@ type Status struct {
 	// Setup is set while the settings keep anything from going: a token or
 	// library not entered yet, or one spoolbook refuses. It says what to fix.
 	Setup string `json:"setup,omitempty"`
+	// SetupCode is "token-scope" when Setup is about the token's Access, so
+	// the page words it itself.
+	SetupCode string `json:"setup_code,omitempty"`
 	// Paused is set while spoolbook refuses the setup (token, role, address):
 	// nothing goes until a send works or the settings change.
 	Paused *bridgekit.Pause `json:"paused,omitempty"`
@@ -620,7 +631,12 @@ func (rt *Routes) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Library: rt.libraryName(), Setup: rt.Setup(), Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
+	why, code := rt.Setup(), ""
+	if why == setup.TokenScope {
+		code = twins.CodeTokenScope
+	}
+
+	answer(w, http.StatusOK, Status{Spoolbook: rt.Host(), Library: rt.libraryName(), Setup: why, SetupCode: code, Converting: rt.convertingNow(), Paused: paused, Pending: pending, Printing: jobs})
 }
 
 // log is Log, or slog's default when it's nil.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/match"
+	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
 )
@@ -585,5 +586,24 @@ func TestCreateAddsOneSpoolAsTheSyncWould(t *testing.T) {
 	// the picks are the person's: a create leaves them as they were
 	if s, err := r.State(ctx); err != nil || len(s.Picks.Twins) != 0 {
 		t.Fatalf("picks %+v %v", s.Picks, err)
+	}
+}
+
+type refusesScope struct{}
+
+func (refusesScope) Create(context.Context, []spoolbook.CreateSpool) (spoolbook.CreateResult, error) {
+	return spoolbook.CreateResult{}, &spoolbook.Error{Status: 403, Code: "insufficient_scope", Message: "This token can only update spools."}
+}
+
+func TestAddToSpoolbookSaysTheTokenCantAdd(t *testing.T) {
+	stock := []MSpool{{Spool: match.Spool{ID: 1, UUID: "u-1"}}}
+	plan := Plan{Groups: []Group{{Actions: []Action{{Kind: AddToSpoolbook, Materials: 1, Target: &spoolbook.CreateTarget{OPT: "opt"}}}}}}
+	r, _ := runner(&fakeMaterials{stock: stock})
+	r.Use(refusesScope{})
+
+	rep := r.Run(context.Background(), plan, stock, nil)
+
+	if len(rep.Failed) != 1 || rep.Failed[0].Code != CodeTokenScope || rep.Failed[0].Reason != setup.TokenScope {
+		t.Fatalf("report %+v", rep)
 	}
 }

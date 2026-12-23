@@ -141,8 +141,11 @@ or later, Node 22 and pnpm 11).
    for pairing again. Pairing talks to `spoolbook_url`, which is
    `https://spoolbook.unstablestudios.com` unless you run your own.
 2. **Or enter a token instead.** Make one in Spoolbook under Manage
-   libraries, API tokens, and enter it with the library id under Settings,
-   Extensions, Spoolbook, Settings (or in the instance's `config:` block).
+   libraries, API tokens, with **Access** set to “Update, list and add
+   spools”, and enter it with the library id under Settings, Extensions,
+   Spoolbook, Settings (or in the instance's `config:` block). A token with
+   any other Access can't list the library: the Spools page and the
+   Connection tab say so, and nothing is linked or twinned.
    **Set up Prusa Connect** in Spoolbook's API tokens card copies the
    library id and address:
 

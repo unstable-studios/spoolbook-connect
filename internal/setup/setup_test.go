@@ -2,11 +2,13 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -212,5 +214,69 @@ func TestProbeAgainstSpoolbook(t *testing.T) {
 
 	if n := writes.Load(); n != 0 {
 		t.Errorf("the check wrote %d times", n)
+	}
+}
+
+// The token route's scope decides: one that can't list and add is told what
+// to do, and a spoolbook that sends none is taken as before.
+func TestProbeChecksTheScope(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, scope, want string
+	}{
+		{"from before scopes", "", ""},
+		{"bridge", `,"scope":"bridge"`, ""},
+		{"update", `,"scope":"update"`, TokenScope},
+		{"station", `,"scope":"station"`, TokenScope},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"library":{"id":"` + library + `","name":"Shop"},"token":{"id":"0123456789abcdef","name":"Connect"` + tc.scope + `}}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			client, why := Client(srv.URL, token, library)
+			if why != "" {
+				t.Fatal(why)
+			}
+
+			r := &reports{}
+			named := ""
+
+			if !Probe(context.Background(), client.WithHTTP(srv.Client()), r.report, func(s spoolbook.Self) { named = s.Library.Name }, quiet, fast) {
+				t.Fatal("the token wasn't taken")
+			}
+
+			if len(r.seen) != 1 || r.seen[0] != tc.want {
+				t.Errorf("reported %q, want %q", r.seen, tc.want)
+			}
+
+			if named != "Shop" {
+				t.Errorf("library named %q", named)
+			}
+		})
+	}
+}
+
+// The page words this one itself, so the two must say the same.
+func TestTokenScopeMatchesThePage(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../ui/src/locales/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var en map[string]string
+	if err := json.Unmarshal(raw, &en); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := en["spoolbook.errors.tokenScope"]; got != TokenScope {
+		t.Errorf("en.json says %q, want %q", got, TokenScope)
 	}
 }

@@ -184,6 +184,27 @@ describe('the spools page', () => {
     await expect.element(page.getByRole('combobox')).not.toBeInTheDocument();
   });
 
+  it("says what to do when the token's Access can't list", async () => {
+    const stub = started([
+      { status: 200, body: SPOOLS },
+      {
+        status: 409,
+        body: {
+          code: 'spoolbook-connect/token-scope',
+          status: 409,
+          title: 'server text',
+        },
+        contentType: 'application/problem+json',
+      },
+    ]);
+    await opened(stub);
+
+    await expect
+      .element(page.getByText(/Access isn't “Update, list and add spools”/))
+      .toBeInTheDocument();
+    await expect.element(page.getByRole('combobox')).not.toBeInTheDocument();
+  });
+
   it('keeps the table when Spoolbook is down', async () => {
     const stub = started([
       { status: 200, body: SPOOLS },
