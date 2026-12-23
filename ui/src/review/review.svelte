@@ -322,9 +322,11 @@
             <CollapsibleContent>
               <ul class="list-disc ps-5 font-mono text-xs break-words">
                 {#each job.report.failed as f, i (i)}
-                  <li>{actionLine(f.action)}: {f.code === 'token-scope'
+                  <li>
+                    {actionLine(f.action)}: {f.code === 'token-scope'
                       ? t('spoolbook.errors.tokenScope')
-                      : f.reason}</li>
+                      : f.reason}
+                  </li>
                 {/each}
               </ul>
             </CollapsibleContent>
