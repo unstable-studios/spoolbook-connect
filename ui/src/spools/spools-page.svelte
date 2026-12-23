@@ -91,6 +91,13 @@
     }
   };
 
+  const problemOf = (code: string | undefined) => {
+    if (code === 'spoolbook-connect/not-set-up') return 'not-set-up';
+    if (code === 'spoolbook-connect/token-scope') return 'token-scope';
+
+    return 'unread';
+  };
+
   const readLibrary = async () => {
     try {
       const answer = await routes.library(host.signal);
@@ -98,13 +105,7 @@
       libraryStale = answer.stale;
       libraryProblem = undefined;
     } catch (err) {
-      const code = refusalCode(err);
-      libraryProblem =
-        code === 'spoolbook-connect/not-set-up'
-          ? 'not-set-up'
-          : code === 'spoolbook-connect/token-scope'
-            ? 'token-scope'
-            : 'unread';
+      libraryProblem = problemOf(refusalCode(err));
     } finally {
       libraryRead = true;
     }

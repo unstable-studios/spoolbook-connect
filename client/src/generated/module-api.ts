@@ -466,6 +466,8 @@ export interface components {
         Failure: {
             action: components["schemas"]["PlanAction"];
             reason: string;
+            /** @description "token-scope" when the token's Access refused it. Absent otherwise. */
+            code?: string;
         };
         Report: {
             done: number;
@@ -1344,6 +1346,8 @@ export interface operations {
                         pending: Record<string, never>[];
                         /** @description Each print in progress, with each tool's spool at its start. */
                         printing: Record<string, never>[];
+                        /** @description "token-scope" when setup is about the token's Access. Absent otherwise. */
+                        setup_code?: string;
                         /** @description Why the stored links and queue can't be converted yet, while nothing goes. Absent otherwise. */
                         converting?: string;
                         /** @description While Spoolbook refuses the setup (token, role, address): why, and until when nothing goes. */

@@ -422,6 +422,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "\"token-scope\" when the token's Access refused it. Absent otherwise."
           }
         }
       },
@@ -1666,6 +1670,10 @@
                         "type": "object"
                       },
                       "description": "Each print in progress, with each tool's spool at its start."
+                    },
+                    "setup_code": {
+                      "type": "string",
+                      "description": "\"token-scope\" when setup is about the token's Access. Absent otherwise."
                     },
                     "converting": {
                       "type": "string",
