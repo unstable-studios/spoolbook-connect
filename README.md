@@ -404,17 +404,24 @@ archive and uploads it. If that job failed for a passing reason, re-run its
 failed jobs.
 
 If it failed with `ERR_PNPM_TARBALL_INTEGRITY` on
-`@prusa/frontend-standards`, GitHub changed the bytes of its archive of
-Connect's commit. A re-run builds the same lockfile, so fix it and release
-again:
+`@prusa/frontend-standards`, the bytes differ from the ones the lockfile
+recorded for GitHub's archive of Connect's commit. A re-run builds the same
+lockfile, so fix it and release again:
 
-1. Get the new checksum, with `COMMIT` from `scripts/ui-deps.sh`:
+1. Check the archive's files and get its checksum:
 
    ```sh
-   curl -sL https://codeload.github.com/prusa3d/prusa-connect/tar.gz/$COMMIT |
-     openssl dgst -sha512 -binary | openssl base64 -A
+   rm -rf .prusa-connect && sh scripts/ui-deps.sh   # a fresh checkout, verified by commit
+   COMMIT=$(sed -n 's/^COMMIT=//p' scripts/ui-deps.sh)
+   tmp=$(mktemp -d)
+   curl -fsSL -o "$tmp/connect.tar.gz" "https://codeload.github.com/prusa3d/prusa-connect/tar.gz/${COMMIT:?}" &&
+     tar -xzf "$tmp/connect.tar.gz" -C "$tmp" &&
+     diff -r "$tmp/prusa-connect-$COMMIT/packages/standards" .prusa-connect/packages/standards &&
+     openssl dgst -sha512 -binary "$tmp/connect.tar.gz" | openssl base64 -A
    ```
 
+   It prints the checksum only when the files match. If `diff` lists a
+   difference, stop: the archive isn't the commit.
 2. Put it after `sha512-` in that package's `integrity` in
    `ui/pnpm-lock.yaml`. Edit it by hand: pnpm's `--update-checksums`, which
    the error suggests, leaves a GitHub archive's checksum as it was.

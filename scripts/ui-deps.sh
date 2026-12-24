@@ -24,6 +24,17 @@ if [ -z "$resolved" ] || echo "$resolved" | grep -qv "tarball: https://codeload\
 	echo "ui/pnpm-lock.yaml doesn't install @prusa/frontend-standards from $COMMIT ($REF): update it" >&2
 	exit 1
 fi
+# The importer's version and the package keys, without their peers: the entry
+# above could be an unused one.
+used=$(awk '
+	/^      \047@prusa\/frontend-standards\047:$/ { importer = 1 }
+	importer && $1 == "version:" { importer = 0; sub(/\(.*/, "", $2); print $2 }
+	sub(/^  \047@prusa\/frontend-standards@/, "") { sub(/[(\047].*/, ""); print }
+' ui/pnpm-lock.yaml)
+if echo "$used" | grep -qvxF "https://codeload.github.com/prusa3d/prusa-connect/tar.gz/$COMMIT#path:/packages/standards"; then
+	echo "ui/pnpm-lock.yaml takes @prusa/frontend-standards from somewhere other than $COMMIT ($REF): update it" >&2
+	exit 1
+fi
 
 if [ ! -e "$DIR" ]; then
 	git clone --quiet --depth 1 --branch "$REF" https://github.com/prusa3d/prusa-connect.git "$DIR"
