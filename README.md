@@ -126,7 +126,7 @@ Restart Connect if it was running.
 
 Building it yourself: `sh scripts/ui-deps.sh` once, then
 `sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs the Go
-version in `go.mod` or later, Node 22 and pnpm 11).
+version in `go.mod` or later, Node 22.13 or later and pnpm 11).
 
 ## Set up
 
@@ -384,11 +384,50 @@ podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docke
   `generate-client-sdk -module`. Connect's `@prusa` packages aren't on npm:
   `sh scripts/ui-deps.sh` clones Connect at the tag into `.prusa-connect/`
   and builds them, then `sh scripts/ui-build.sh check` runs the checks and
-  builds `ui/dist`.
+  builds `ui/dist`. The lint, format and TypeScript settings
+  (`@prusa/frontend-standards`) come from GitHub instead, at the same commit,
+  so `ui/pnpm-lock.yaml` updates without the checkout: moving to another
+  Connect tag changes the commit in `scripts/ui-deps.sh` and in
+  `ui/pnpm-workspace.yaml`. `svelte`, `@sveltejs/vite-plugin-svelte`, `eslint`,
+  `prettier`, `tailwindcss` and `typescript` in `ui/package.json` move with the
+  tag too, to the versions Connect's packages pin: `renovate.json` keeps
+  Renovate off them.
 - `e2e/`: the end-to-end run against Connect's demo.
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by
 its `sdk/v0.1.0-beta.2` tag; no checkout or `replace` is needed.
+
+### A release without its files
+
+The Release Please run creates the release, then its `assets` job builds the
+archive and uploads it. If that job failed for a passing reason, re-run its
+failed jobs.
+
+If it failed with `ERR_PNPM_TARBALL_INTEGRITY` on
+`@prusa/frontend-standards`, the bytes differ from the ones the lockfile
+recorded for GitHub's archive of Connect's commit. A re-run builds the same
+lockfile, so fix it and release again:
+
+1. Check the archive's files and get its checksum:
+
+   ```sh
+   rm -rf .prusa-connect && sh scripts/ui-deps.sh   # a fresh checkout, verified by commit
+   COMMIT=$(sed -n 's/^COMMIT=//p' scripts/ui-deps.sh)
+   tmp=$(mktemp -d)
+   curl -fsSL -o "$tmp/connect.tar.gz" "https://codeload.github.com/prusa3d/prusa-connect/tar.gz/${COMMIT:?}" &&
+     tar -xzf "$tmp/connect.tar.gz" -C "$tmp" &&
+     diff -r "$tmp/prusa-connect-$COMMIT/packages/standards" .prusa-connect/packages/standards &&
+     openssl dgst -sha512 -binary "$tmp/connect.tar.gz" | openssl base64 -A
+   ```
+
+   It prints the checksum only when the files match. If `diff` lists a
+   difference, stop: the archive isn't the commit.
+2. Put it after `sha512-` in that package's `integrity` in
+   `ui/pnpm-lock.yaml`. Edit it by hand: pnpm's `--update-checksums`, which
+   the error suggests, leaves a GitHub archive's checksum as it was.
+3. Merge it as a `fix(deps):` pull request, then merge the release pull
+   request that follows. The new release has the files; the empty one stays
+   empty.
 
 ## License
 

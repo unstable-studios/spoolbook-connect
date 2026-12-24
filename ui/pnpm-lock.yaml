@@ -7,7 +7,7 @@ settings:
 overrides:
   '@prusa/connect': link:../.prusa-connect/packages/typescript
   '@prusa/connect-ui': link:../.prusa-connect/packages/svelte
-  '@prusa/frontend-standards': file:../.prusa-connect/packages/standards
+  '@prusa/frontend-standards': github:prusa3d/prusa-connect#8093c2177599e245d4ff8aac558e201fd8fa5dde&path:/packages/standards
 
 importers:
 
@@ -24,8 +24,8 @@ importers:
         version: link:../client
     devDependencies:
       '@prusa/frontend-standards':
-        specifier: file:../.prusa-connect/packages/standards
-        version: file:../.prusa-connect/packages/standards(eslint@10.12.0)(prettier@3.9.10)(svelte@5.57.2(@typescript-eslint/types@8.71.2))(tailwindcss@4.3.3)(typescript@6.0.3)
+        specifier: github:prusa3d/prusa-connect#8093c2177599e245d4ff8aac558e201fd8fa5dde&path:/packages/standards
+        version: https://codeload.github.com/prusa3d/prusa-connect/tar.gz/8093c2177599e245d4ff8aac558e201fd8fa5dde#path:/packages/standards(eslint@10.12.0)(prettier@3.9.10)(svelte@5.57.2(@typescript-eslint/types@8.71.2))(tailwindcss@4.3.3)(typescript@6.0.3)
       '@sveltejs/vite-plugin-svelte':
         specifier: 7.3.1
         version: 7.3.1(svelte@5.57.2(@typescript-eslint/types@8.71.2))(vite@8.3.4(@types/node@22.20.5))
@@ -186,8 +186,9 @@ packages:
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
-  '@prusa/frontend-standards@file:../.prusa-connect/packages/standards':
-    resolution: {directory: ../.prusa-connect/packages/standards, type: directory}
+  '@prusa/frontend-standards@https://codeload.github.com/prusa3d/prusa-connect/tar.gz/8093c2177599e245d4ff8aac558e201fd8fa5dde#path:/packages/standards':
+    resolution: {gitHosted: true, integrity: sha512-UYht8wLwD+E6INb8NTQUuj0YYBr4UF+7eu76lmKIrVlX8eQfeyaeEX+UfXtYEFR0ehUCG3PEk109dahq20IF1Q==, path: /packages/standards, tarball: https://codeload.github.com/prusa3d/prusa-connect/tar.gz/8093c2177599e245d4ff8aac558e201fd8fa5dde}
+    version: 0.1.0
     engines: {node: '>=22.12.0'}
     peerDependencies:
       eslint: 10.12.0
@@ -1367,7 +1368,7 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
-  '@prusa/frontend-standards@file:../.prusa-connect/packages/standards(eslint@10.12.0)(prettier@3.9.10)(svelte@5.57.2(@typescript-eslint/types@8.71.2))(tailwindcss@4.3.3)(typescript@6.0.3)':
+  '@prusa/frontend-standards@https://codeload.github.com/prusa3d/prusa-connect/tar.gz/8093c2177599e245d4ff8aac558e201fd8fa5dde#path:/packages/standards(eslint@10.12.0)(prettier@3.9.10)(svelte@5.57.2(@typescript-eslint/types@8.71.2))(tailwindcss@4.3.3)(typescript@6.0.3)':
     dependencies:
       '@eslint/js': 10.0.1(eslint@10.12.0)
       eslint: 10.12.0

@@ -36,8 +36,8 @@
     "vitest": "5.0.5",
     "vitest-browser-svelte": "3.1.0"
   },
-  "packageManager": "pnpm@11.3.0",
+  "packageManager": "pnpm@11.29.1",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   }
 }
