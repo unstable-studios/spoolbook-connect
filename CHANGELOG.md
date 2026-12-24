@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.8](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.7...v0.3.8) (2026-12-24)
+
+
+### Miscellaneous
+
+* **deps:** let Renovate update the ui lockfile, hold Connect's pins ([#84](https://github.com/unstable-studios/spoolbook-connect/issues/84)) ([113a7a7](https://github.com/unstable-studios/spoolbook-connect/commit/113a7a756700999b483aa57c17ebf3f6941ec47e))
+* **deps:** update npm (patch/minor) — all together ([#79](https://github.com/unstable-studios/spoolbook-connect/issues/79)) ([aea282b](https://github.com/unstable-studios/spoolbook-connect/commit/aea282b17612cc43a198db787fd9e2c2eea4fbc6))
+
 ## [0.3.7](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.6...v0.3.7) (2026-12-23)
 
 
