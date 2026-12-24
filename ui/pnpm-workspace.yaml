@@ -1,6 +1,7 @@
-# This package alone. The three @prusa packages aren't on npm: they come from
-# a prusa-connect checkout at the tag this module targets, which
-# scripts/ui-deps.sh clones into ../.prusa-connect and builds.
+# This package alone. Connect's @prusa packages aren't on npm, and they're all
+# pinned to the tag this module targets (scripts/ui-deps.sh): the SDK and the
+# component library are built from the checkout that script clones into
+# ../.prusa-connect, the standards come from GitHub (see overrides).
 packages:
   - .
 

@@ -42,7 +42,10 @@ jobs:
       - run: go test ./...
       - run: sh scripts/ui-deps.sh
       - id: build
-        run: echo "archive=$(sh scripts/release.sh release | tail -1)" >> "$GITHUB_OUTPUT"
+        shell: bash # with pipefail, so a failed build fails this step
+        run: |
+          sh scripts/release.sh release | tee "$RUNNER_TEMP/release.log"
+          echo "archive=$(tail -1 "$RUNNER_TEMP/release.log")" >> "$GITHUB_OUTPUT"
       - name: Upload
         env:
           GH_TOKEN: ${{ github.token }}

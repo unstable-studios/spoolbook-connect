@@ -13,9 +13,15 @@ COMMIT=8093c2177599e245d4ff8aac558e201fd8fa5dde
 DIR=.prusa-connect
 
 # The standards come from GitHub rather than the checkout (see
-# ui/pnpm-workspace.yaml), so their commit is written there too.
-if ! grep -qF "prusa-connect#$COMMIT&path:/packages/standards" ui/pnpm-workspace.yaml; then
+# ui/pnpm-workspace.yaml), so two more places have to name $COMMIT: the
+# override there, and what the lockfile installs.
+if ! grep -qxF "  '@prusa/frontend-standards': 'github:prusa3d/prusa-connect#$COMMIT&path:/packages/standards'" ui/pnpm-workspace.yaml; then
 	echo "ui/pnpm-workspace.yaml doesn't take @prusa/frontend-standards from $COMMIT ($REF): change it there and update ui/pnpm-lock.yaml" >&2
+	exit 1
+fi
+resolved=$(grep '^ *resolution: {.*prusa-connect' ui/pnpm-lock.yaml || true)
+if [ -z "$resolved" ] || echo "$resolved" | grep -qv "tarball: https://codeload\.github\.com/prusa3d/prusa-connect/tar\.gz/$COMMIT}\$"; then
+	echo "ui/pnpm-lock.yaml doesn't install @prusa/frontend-standards from $COMMIT ($REF): update it" >&2
 	exit 1
 fi
 

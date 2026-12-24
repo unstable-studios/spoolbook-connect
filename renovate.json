@@ -25,6 +25,12 @@
       "description": "Connect's own packages move only with the tag scripts/ui-deps.sh pins: the frontend-standards commit in ui/pnpm-workspace.yaml must stay the COMMIT there",
       "matchDepNames": ["@prusa/**"],
       "enabled": false
+    },
+    {
+      "description": "engines.node is the oldest Node that works, not a dependency to keep current: raise it by hand when something needs more",
+      "matchDepTypes": ["engines"],
+      "matchDepNames": ["node"],
+      "enabled": false
     }
   ]
 }

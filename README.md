@@ -126,7 +126,7 @@ Restart Connect if it was running.
 
 Building it yourself: `sh scripts/ui-deps.sh` once, then
 `sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs the Go
-version in `go.mod` or later, Node 22.24 or later and pnpm 11).
+version in `go.mod` or later, Node 22.13 or later and pnpm 11).
 
 ## Set up
 
@@ -396,6 +396,31 @@ podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docke
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by
 its `sdk/v0.1.0-beta.2` tag; no checkout or `replace` is needed.
+
+### A release without its files
+
+The Release Please run creates the release, then its `assets` job builds the
+archive and uploads it. If that job failed for a passing reason, re-run its
+failed jobs.
+
+If it failed with `ERR_PNPM_TARBALL_INTEGRITY` on
+`@prusa/frontend-standards`, GitHub changed the bytes of its archive of
+Connect's commit. A re-run builds the same lockfile, so fix it and release
+again:
+
+1. Get the new checksum, with `COMMIT` from `scripts/ui-deps.sh`:
+
+   ```sh
+   curl -sL https://codeload.github.com/prusa3d/prusa-connect/tar.gz/$COMMIT |
+     openssl dgst -sha512 -binary | openssl base64 -A
+   ```
+
+2. Put it after `sha512-` in that package's `integrity` in
+   `ui/pnpm-lock.yaml`. Edit it by hand: pnpm's `--update-checksums`, which
+   the error suggests, leaves a GitHub archive's checksum as it was.
+3. Merge it as a `fix(deps):` pull request, then merge the release pull
+   request that follows. The new release has the files; the empty one stays
+   empty.
 
 ## License
 
