@@ -126,7 +126,7 @@ Restart Connect if it was running.
 
 Building it yourself: `sh scripts/ui-deps.sh` once, then
 `sh scripts/release.sh` writes `release/` and the `.tar.gz` (needs the Go
-version in `go.mod` or later, Node 22 and pnpm 11).
+version in `go.mod` or later, Node 22.24 or later and pnpm 11).
 
 ## Set up
 
@@ -388,7 +388,10 @@ podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docke
   (`@prusa/frontend-standards`) come from GitHub instead, at the same commit,
   so `ui/pnpm-lock.yaml` updates without the checkout: moving to another
   Connect tag changes the commit in `scripts/ui-deps.sh` and in
-  `ui/pnpm-workspace.yaml`.
+  `ui/pnpm-workspace.yaml`. `svelte`, `@sveltejs/vite-plugin-svelte`, `eslint`,
+  `prettier`, `tailwindcss` and `typescript` in `ui/package.json` move with the
+  tag too, to the versions Connect's packages pin: `renovate.json` keeps
+  Renovate off them.
 - `e2e/`: the end-to-end run against Connect's demo.
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by

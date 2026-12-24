@@ -7,6 +7,24 @@
       "description": "As long as minimumReleaseAge in the pnpm-workspace.yaml files (4320 minutes): pnpm refuses younger releases when Renovate updates a lockfile",
       "matchDatasources": ["npm"],
       "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "The exact peer versions of Connect's frontend-standards and connect-ui at the tag scripts/ui-deps.sh pins. The bundle runs on Connect's own Svelte, so a newer one here fails svelte-check or breaks in the browser. Change them, and this rule, when scripts/ui-deps.sh moves to a newer Connect tag",
+      "matchFileNames": ["ui/package.json"],
+      "matchDepNames": [
+        "svelte",
+        "@sveltejs/vite-plugin-svelte",
+        "eslint",
+        "prettier",
+        "tailwindcss",
+        "typescript"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Connect's own packages move only with the tag scripts/ui-deps.sh pins: the frontend-standards commit in ui/pnpm-workspace.yaml must stay the COMMIT there",
+      "matchDepNames": ["@prusa/**"],
+      "enabled": false
     }
   ]
 }
