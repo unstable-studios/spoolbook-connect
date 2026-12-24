@@ -9,12 +9,15 @@ savePrefix: ''
 allowBuilds: {}
 verifyDepsBeforeRun: error
 
-# The SDK and the library linked, the standards copied (linked, its ESLint
-# config would load eslint from the checkout instead of from here).
+# The SDK and the library linked to the checkout. The standards are copied
+# (linked, its ESLint config would load eslint from the checkout instead of
+# from here) and fetched from GitHub, so the lockfile can be updated without
+# the checkout, as Renovate does. scripts/ui-deps.sh fails when the commit
+# here isn't the one it pins.
 overrides:
   '@prusa/connect': 'link:../.prusa-connect/packages/typescript'
   '@prusa/connect-ui': 'link:../.prusa-connect/packages/svelte'
-  '@prusa/frontend-standards': 'file:../.prusa-connect/packages/standards'
+  '@prusa/frontend-standards': 'github:prusa3d/prusa-connect#8093c2177599e245d4ff8aac558e201fd8fa5dde&path:/packages/standards'
 
 # @prusa/connect isn't on the public registry, so peers aren't fetched.
 autoInstallPeers: false

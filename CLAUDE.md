@@ -54,6 +54,8 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
   declared under `ui.contributes` in `module.yaml`. `client/` is generated
   from `openapi.json` (`generate-client-sdk -module`); regenerate it when a
   route changes. UI text goes through `host.t` and `ui/src/locales/en.json`.
+  `@prusa/frontend-standards` alone comes from GitHub, at the commit
+  `scripts/ui-deps.sh` pins, so the lockfile updates without the checkout.
 - `module.yaml`, `openapi.json`: checked by tests with the SDK's own parsers.
   `Settings` in `main.go` must match `options` (strict decoding).
 

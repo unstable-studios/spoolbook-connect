@@ -384,7 +384,11 @@ podman run --rm --pull=newer -v "$PWD":/src:Z -v gomod:/go/pkg/mod -w /src docke
   `generate-client-sdk -module`. Connect's `@prusa` packages aren't on npm:
   `sh scripts/ui-deps.sh` clones Connect at the tag into `.prusa-connect/`
   and builds them, then `sh scripts/ui-build.sh check` runs the checks and
-  builds `ui/dist`.
+  builds `ui/dist`. The lint, format and TypeScript settings
+  (`@prusa/frontend-standards`) come from GitHub instead, at the same commit,
+  so `ui/pnpm-lock.yaml` updates without the checkout: moving to another
+  Connect tag changes the commit in `scripts/ui-deps.sh` and in
+  `ui/pnpm-workspace.yaml`.
 - `e2e/`: the end-to-end run against Connect's demo.
 
 The SDK is the Go module `github.com/prusa3d/prusa-connect/sdk`, fetched by
