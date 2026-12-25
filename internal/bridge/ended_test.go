@@ -196,6 +196,21 @@ func TestSettleWaitingInTheStream(t *testing.T) {
 	})
 }
 
+// Connect only has a print from before this one: it doesn't know it any more,
+// and no settle is on its way.
+func TestEarlierPrintIsNoWait(t *testing.T) {
+	t.Parallel()
+
+	b, s, c := setupSilent(t)
+	s.last = &DeviceJob{ID: "j0", Started: c.now().Add(-time.Minute)}
+	s.current = nil
+	b.Reconcile(t.Context())
+
+	if jobs, _ := b.Jobs(t.Context()); len(jobs) != 0 {
+		t.Errorf("open prints %+v", jobs)
+	}
+}
+
 // A start given up on and read again after the printer's next one: the open
 // print stays.
 func TestOlderStartLeavesTheOpenPrint(t *testing.T) {
