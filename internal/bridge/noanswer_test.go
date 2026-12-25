@@ -13,6 +13,7 @@ import (
 type silent struct {
 	*fakeMaterials
 	current *DeviceJob
+	last    *DeviceJob
 	fails   map[string]int
 	asked   map[string]int
 }
@@ -53,7 +54,7 @@ func (s *silent) Jobs(ctx context.Context, _ string) (current, last *DeviceJob, 
 		return nil, nil, err
 	}
 
-	return s.current, nil, nil
+	return s.current, s.last, nil
 }
 
 // setupSilent is a bridge with spool 1 on printer p1's tool 0, and more, in

@@ -128,6 +128,72 @@ func TestEndedPrintReadAgain(t *testing.T) {
 	}
 }
 
+// j1's settle waits behind an event that is tried again, and j2 started and was
+// cancelled meanwhile: j2 is all Connect has now. j1 stays open for its settle,
+// but not for good.
+func TestSettleWaitingInTheStream(t *testing.T) {
+	t.Parallel()
+
+	begin := func(t *testing.T) (*Bridge, *silent, *clock) {
+		b, s, c := setupSilent(t)
+		c.advance(time.Hour)
+		ended := c.now().Add(time.Minute)
+		s.last = &DeviceJob{ID: "j2", Started: c.now(), Ended: &ended, Outcome: Cancelled}
+		s.current = nil
+		s.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 790}}
+		s.spools[1] = MaterialsSpool{ID: 1, Remaining: 790}
+		c.advance(SettleLag - time.Second)
+
+		b.Reconcile(t.Context())
+		if err := b.OnSpool(t.Context(), SpoolEvent{SpoolID: 1, Remaining: 790}, c.now()); err != nil {
+			t.Fatal(err)
+		}
+
+		if jobs, _ := b.Jobs(t.Context()); len(jobs) != 1 || len(pending(t, b)) != 0 {
+			t.Fatalf("open %+v, queued %+v", jobs, pending(t, b))
+		}
+
+		return b, s, c
+	}
+
+	t.Run("it comes", func(t *testing.T) {
+		t.Parallel()
+
+		b, _, c := begin(t)
+		ev := JobSettled{JobID: "j1", Ended: c.now().Add(-SettleLag), Outcome: Finished}
+		for range 2 {
+			_ = settled(b, t.Context(), "p1", ev)
+			c.advance(SettleLag)
+			b.Reconcile(t.Context())
+		}
+
+		if e := pending(t, b); len(e) != 1 || e[0].Body.Print == nil || e[0].Body.Print.Grams != 10 {
+			t.Errorf("queued %+v", e)
+		}
+	})
+
+	t.Run("it was lost", func(t *testing.T) {
+		t.Parallel()
+
+		b, s, c := begin(t)
+		c.advance(time.Second)
+		// a print running since says nothing: the settle is from before j2
+		s.current = &DeviceJob{ID: "j3", Started: c.now()}
+		b.forgetJobs("p1")
+		b.Reconcile(t.Context())
+
+		settles, _ := b.settles(t.Context())
+		for _, l := range settles {
+			b.Settle(t.Context(), l)
+		}
+
+		jobs, _ := b.Jobs(t.Context())
+		if e := pending(t, b); len(jobs) != 0 || len(e) != 1 || e[0].Body.Print != nil || *e[0].Body.Remaining != 790 {
+			t.Errorf("open %+v, queued %+v", jobs, e)
+		}
+	})
+}
+
 // A start given up on and read again after the printer's next one: the open
 // print stays.
 func TestOlderStartLeavesTheOpenPrint(t *testing.T) {

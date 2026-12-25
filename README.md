@@ -36,9 +36,11 @@ your Spoolbook library:
   back. The module checks Connect's own record of the printer
   (`device.jobs`) whenever that spool reports, and every 5 minutes: if
   Connect's last print is this one and it ended, the print is recorded from
-  that record; if the printer has another print or none, it is forgotten. It
-  is also forgotten when the printer starts another print. If Connect can't be
-  asked, the bound is 48 hours. The linked spools of a forgotten print are
+  that record; if the printer has another print or none, it is forgotten. A
+  later print has to have started 30 minutes ago for that, as the settle can
+  still be waiting behind an event that is tried again. It is also forgotten
+  when the module gets the printer's next start. If Connect can't be asked, the
+  bound is 48 hours. The linked spools of a forgotten print are
   read once more, so an amount held back for it still goes. A spool that has
   left its tool isn't held back.
 

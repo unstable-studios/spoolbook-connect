@@ -248,9 +248,43 @@ func (b *Bridge) reconcile(ctx context.Context, job Job) (bool, error) {
 		})
 	}
 
+	if b.mayStillSettle(job, current, last) {
+		return true, nil
+	}
+
 	b.Log.Info("Connect no longer has this print; forgotten", "printer", job.DeviceID, "job", job.JobID)
 
 	return false, b.forget(ctx, job)
+}
+
+// SettleLag is how late a print's settle event can still come. The stream waits
+// while an event is tried again (internal/connect, RetryFor): up to 14 minutes
+// for 8 printers' starts in one outage.
+const SettleLag = 30 * time.Minute
+
+// mayStillSettle says whether a print Connect has only later ones for may have
+// its settle event waiting in the stream, which lags what Connect answers:
+// until the first of those started SettleLag ago.
+func (b *Bridge) mayStillSettle(job Job, prints ...*DeviceJob) bool {
+	started := job.JobStarted
+	if started.IsZero() {
+		started = job.Started
+	}
+
+	later := false
+	for _, p := range prints {
+		if p == nil || !p.Started.After(started) {
+			continue
+		}
+
+		if b.Now().Sub(p.Started) >= SettleLag {
+			return false
+		}
+
+		later = true
+	}
+
+	return later
 }
 
 // forget drops a print that won't settle. What its spools reported was held
@@ -378,7 +412,10 @@ func (b *Bridge) OnJobSettled(ctx context.Context, deviceID string, ev JobSettle
 		if errors.Is(err, bridgekit.ErrNotFound) {
 			ended, err := b.ended(ctx, deviceID)
 			if err != nil || slices.ContainsFunc(ended, func(e endedJob) bool { return e.JobID == ev.JobID }) {
-				// a replay after a restart
+				if err == nil {
+					b.Log.Info("a print that settled or was forgotten before settled again; ignored", "printer", deviceID, "job", ev.JobID)
+				}
+
 				return err
 			}
 

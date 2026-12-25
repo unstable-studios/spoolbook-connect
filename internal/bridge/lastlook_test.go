@@ -109,10 +109,12 @@ func TestForgottenPrintSendsWhatItHeldBack(t *testing.T) {
 	for name, forget := range map[string]func(b *Bridge, s *silent, c *clock){
 		"Connect has another print": func(b *Bridge, s *silent, c *clock) {
 			s.current = &DeviceJob{ID: "j2", Started: c.now()}
+			c.advance(SettleLag)
 			b.Reconcile(context.Background())
 		},
 		"another spool of it reports": func(b *Bridge, s *silent, c *clock) {
 			s.current = &DeviceJob{ID: "j2", Started: c.now()}
+			c.advance(SettleLag)
 			_ = b.OnSpool(context.Background(), SpoolEvent{SpoolID: 2, Remaining: 300}, time.Time{})
 		},
 		"the printer starts another": func(b *Bridge, s *silent, _ *clock) {
