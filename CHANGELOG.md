@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.9](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.8...v0.3.9) (2026-12-25)
+
+
+### Features
+
+* **bridgekit:** send the time an amount was set or a print finished ([#88](https://github.com/unstable-studios/spoolbook-connect/issues/88)) ([90a6f0c](https://github.com/unstable-studios/spoolbook-connect/commit/90a6f0cb29a36eacf15c218c8e8a15993a84b227))
+
+
+### Bug Fixes
+
+* **bridgekit:** date an update sent without a time by its print too ([#92](https://github.com/unstable-studios/spoolbook-connect/issues/92)) ([7cebbf4](https://github.com/unstable-studios/spoolbook-connect/commit/7cebbf4218bfb3b3b0469850643b724beff76146))
+* keep a print when Connect, Materials or the store doesn't answer ([#93](https://github.com/unstable-studios/spoolbook-connect/issues/93)) ([11a3c13](https://github.com/unstable-studios/spoolbook-connect/commit/11a3c1395167d6a8c039c1216cf01e1fa4003635))
+
 ## [0.3.8](https://github.com/unstable-studios/spoolbook-connect/compare/v0.3.7...v0.3.8) (2026-12-24)
 
 
