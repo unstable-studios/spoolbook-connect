@@ -932,6 +932,7 @@ func TestSettleQueuesAnAmountHeldBack(t *testing.T) {
 	// reported while it settled: held back
 	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 790}, time.Time{})
 	settles, _ := b.settles(ctx)
+	c.advance(time.Minute)
 
 	// then an unload took 5 g more before the worker's last read
 	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 785}
