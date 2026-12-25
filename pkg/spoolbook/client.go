@@ -67,6 +67,8 @@ type Print struct {
 	Grams float64 `json:"grams"`
 	File  string  `json:"file,omitempty"`
 	Again bool    `json:"again,omitempty"`
+	// At is when it finished (Stamp), where that isn't Update.At.
+	At string `json:"at,omitempty"`
 }
 
 // Loaded says a spool went on a printer's tool: spoolbook sets the spool's
@@ -92,7 +94,7 @@ type Unloaded struct {
 // MaxPrinterLen is the longest printer id or name spoolbook takes.
 const MaxPrinterLen = 100
 
-// Stamp is a time as Loaded, Unloaded and Update carry it: UTC, to the
+// Stamp is a time as Loaded, Unloaded, Print and Update carry it: UTC, to the
 // millisecond, so two changes in one second keep their order.
 func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
@@ -101,9 +103,9 @@ func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z
 type Update struct {
 	Remaining *float64 `json:"remaining,omitempty"`
 	Print     *Print   `json:"print,omitempty"`
-	// At is when Remaining was so and Print finished, RFC 3339 in UTC to the
-	// millisecond (Stamp): spoolbook keeps an amount set or weighed since.
-	// Empty means as it arrives. A spoolbook from before the field ignores it.
+	// At is when Remaining was so (Stamp): spoolbook keeps an amount set or
+	// weighed since. Empty means as it arrives. A spoolbook from before the
+	// times ignores them.
 	At       string    `json:"at,omitempty"`
 	Loaded   *Loaded   `json:"loaded,omitempty"`
 	Unloaded *Unloaded `json:"unloaded,omitempty"`
@@ -114,9 +116,13 @@ type Update struct {
 // Result is what a successful write answers.
 type Result struct {
 	Revision int `json:"revision"`
-	// Changed is false when spoolbook saved nothing: it has the update
-	// already, or the spool's amount was set after Update.At.
+	// Changed is false when spoolbook saved nothing.
 	Changed bool `json:"changed"`
+	// Spool is the spool as it is now. Its amount isn't the one sent where it
+	// was set, or a print counted, after Update.At.
+	Spool struct {
+		Remaining *float64 `json:"remaining"`
+	} `json:"spool"`
 }
 
 // Class says what to do with a failed write.

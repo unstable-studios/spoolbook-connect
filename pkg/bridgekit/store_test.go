@@ -11,6 +11,7 @@ func TestBelongsClearsAnotherLibrarysRecords(t *testing.T) {
 
 	_ = kv.Put(ctx, "link/1", []byte("x"))
 	_ = kv.Put(ctx, "outbox/r/1", []byte("x"))
+	_ = kv.Put(ctx, "untimed/1", []byte("x"))
 	_ = kv.Put(ctx, "twins/state", []byte("x"))
 	_ = kv.Put(ctx, "on/1", []byte("x"))
 
@@ -27,7 +28,7 @@ func TestBelongsClearsAnotherLibrarysRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, k := range []string{"link/1", "outbox/r/1", "twins/state"} {
+	for _, k := range []string{"link/1", "outbox/r/1", "untimed/1", "twins/state"} {
 		if _, err := kv.Get(ctx, k); err == nil {
 			t.Fatalf("%s kept for another library", k)
 		}

@@ -184,7 +184,7 @@ func TestFlushKeepsEachSpoolInOrder(t *testing.T) {
 	o, _, _ := newOutbox()
 	ctx := context.Background()
 	p := spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}
-	_ = o.Print(ctx, linkTo("s1"), 790, p, time.Time{})
+	_ = o.Print(ctx, linkTo("s1"), 790, time.Time{}, p, time.Time{})
 	_ = o.Remaining(ctx, linkTo("s1"), 780, time.Time{}, 0)
 	_ = o.Remaining(ctx, linkTo("s2"), 300, time.Time{}, 0)
 
@@ -223,7 +223,7 @@ func TestOutboxSurvivesARestart(t *testing.T) {
 
 	o, kv, c := newOutbox()
 	ctx := context.Background()
-	_ = o.Print(ctx, linkTo("s1"), 790, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}, time.Time{})
+	_ = o.Print(ctx, linkTo("s1"), 790, time.Time{}, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}, time.Time{})
 
 	// a new process over the same store: entries kept, order still rising
 	o = NewOutbox(kv, quiet, c.now)
@@ -251,8 +251,8 @@ func TestPrintIsKeptOncePerID(t *testing.T) {
 	o, _, _ := newOutbox()
 	ctx := context.Background()
 	p := spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}
-	_ = o.Print(ctx, linkTo("s1"), 790, p, time.Time{})
-	_ = o.Print(ctx, linkTo("s1"), 790, p, time.Time{})
+	_ = o.Print(ctx, linkTo("s1"), 790, time.Time{}, p, time.Time{})
+	_ = o.Print(ctx, linkTo("s1"), 790, time.Time{}, p, time.Time{})
 
 	if left, _ := o.Pending(ctx); len(left) != 1 {
 		t.Fatalf("pending %+v", left)
@@ -397,7 +397,7 @@ func TestMissingClockSurvivesANewerUpdate(t *testing.T) {
 	}
 
 	// a print for the spool keeps it too
-	_ = o.Print(ctx, linkTo("s1"), 480, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0")}, time.Time{})
+	_ = o.Print(ctx, linkTo("s1"), 480, time.Time{}, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0")}, time.Time{})
 	left, _ = o.Pending(ctx)
 	if len(left) != 1 || left[0].MissingSince == nil {
 		t.Fatalf("pending %+v", left)
@@ -640,11 +640,16 @@ func TestFinishedKeepsTheLatestPerSpool(t *testing.T) {
 	}
 }
 
-// sentAt is each update sent, as spool, grams and time.
+// sentAt is each update sent, as spool, grams and time, then its print's.
 func sentAt(send *fakeSender) []string {
 	out := make([]string, 0, len(send.sent))
 	for i, u := range send.sent {
-		out = append(out, fmt.Sprintf("%s %v %s", send.spools[i].Spool, *u.Remaining, u.At))
+		line := fmt.Sprintf("%s %v %s", send.spools[i].Spool, *u.Remaining, u.At)
+		if u.Print != nil {
+			line += " print " + u.Print.At
+		}
+
+		out = append(out, line)
 	}
 
 	return out
@@ -667,8 +672,8 @@ func TestUpdatesKeepTheirTimeUntilSent(t *testing.T) {
 
 	// happened before they were queued
 	_ = o.Remaining(ctx, linkTo("s1"), 500, time.Date(2026, 11, 19, 10, 30, 0, 0, cet), 0)
-	_ = o.Print(ctx, linkTo("s2"), 300, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10},
-		time.Date(2026, 11, 19, 9, 45, 0, 250e6, time.UTC))
+	_ = o.Print(ctx, linkTo("s2"), 300, time.Date(2026, 11, 19, 9, 45, 0, 250e6, time.UTC),
+		spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}, time.Date(2026, 11, 19, 10, 40, 0, 0, cet))
 
 	// an outage: tried again for hours, and a restart in the middle
 	down := &fakeSender{}
@@ -685,7 +690,7 @@ func TestUpdatesKeepTheirTimeUntilSent(t *testing.T) {
 
 	send := &fakeSender{}
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500 2026-11-19T09:30:00.000Z", "s2 300 2026-11-19T09:45:00.250Z")
+	wantSent(t, send, "s1 500 2026-11-19T09:30:00.000Z", "s2 300 2026-11-19T09:45:00.250Z print 2026-11-19T09:40:00.000Z")
 }
 
 func TestReplacedAmountTakesTheNewerTime(t *testing.T) {
@@ -702,11 +707,11 @@ func TestReplacedAmountTakesTheNewerTime(t *testing.T) {
 	_ = o.Remaining(ctx, linkTo("s1"), 490, second, 0)
 	// a print takes the place of an amount queued before it
 	_ = o.Remaining(ctx, linkTo("s2"), 300, first, 0)
-	_ = o.Print(ctx, linkTo("s2"), 280, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 20}, second)
+	_ = o.Print(ctx, linkTo("s2"), 280, second, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 20}, second)
 
 	send := &fakeSender{}
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 490 2026-11-19T11:00:00.000Z", "s2 280 2026-11-19T11:00:00.000Z")
+	wantSent(t, send, "s1 490 2026-11-19T11:00:00.000Z", "s2 280 2026-11-19T11:00:00.000Z print 2026-11-19T11:00:00.000Z")
 }
 
 // Spoolbook refuses a time ahead of its clock, and a year 1 would lose to
@@ -745,19 +750,55 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 	_ = o.Remaining(ctx, linkTo("s1"), 490, happened, remainingDelay)
 	_ = o.Remaining(ctx, linkTo("s2"), 300, happened, 0)
 
-	// the one behind it goes later, after a restart: still without a time
+	// the one behind it goes later, after a restart: without a time too
 	send := &fakeSender{}
 	wait, _ := o.Flush(ctx, send)
 	c.advance(wait)
 	o = NewOutbox(kv, quiet, c.now)
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500 ", "s2 300 2026-11-19T10:00:00.000Z", "s1 490 ")
+	wantSent(t, send, "s1 500  print ", "s2 300 2026-11-19T10:00:00.000Z", "s1 490 ")
 
-	// queued after it went, it has its own again
-	_ = o.Remaining(ctx, linkTo("s1"), 480, c.now(), 0)
+	// one from before it went, queued only now: a print that settled late
+	p := spoolbook.Print{Print: PrintID("p", "late", time.Time{}, "0"), Grams: 10}
+	_ = o.Print(ctx, linkTo("s1"), 480, happened, p, happened)
 	send = &fakeSender{}
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 480 "+spoolbook.Stamp(c.now()))
+	wantSent(t, send, "s1 480  print ")
+
+	// one from after has its time again, and the next no longer asks
+	c.advance(2 * untimedMargin)
+	after := c.now()
+	_ = o.Remaining(ctx, linkTo("s1"), 470, after, 0)
+	send = &fakeSender{}
+	_, _ = o.Flush(ctx, send)
+	wantSent(t, send, "s1 470 "+spoolbook.Stamp(after))
+
+	if keys, _ := kv.List(ctx, untimedPrefix); len(keys) != 0 {
+		t.Errorf("still kept: %v", keys)
+	}
+}
+
+// The amount behind an update without a time is replaced while that one is
+// being sent: the new one is from before it arrived too.
+func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
+	t.Parallel()
+
+	o, kv, c := newOutbox()
+	ctx := context.Background()
+	id := PrintID("p", "old", time.Time{}, "0")
+	r := 500.0
+	_ = PutJSON(ctx, kv, printKey(id), Entry{
+		Key: printKey(id), Spool: linkTo("s1"), Body: spoolbook.Update{Remaining: &r, Print: &spoolbook.Print{Print: id}},
+	})
+	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
+
+	send := &fakeSender{during: func() {
+		_ = o.Remaining(ctx, linkTo("s1"), 480, c.now(), 0)
+		c.advance(time.Second)
+	}}
+	_, _ = o.Flush(ctx, send)
+	_, _ = o.Flush(ctx, send)
+	wantSent(t, send, "s1 500  print ", "s1 490 ", "s1 480 ")
 }
 
 // A clock ahead of spoolbook's: the time goes, not the update.
@@ -767,7 +808,7 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 	o, _, c := newOutbox()
 	ctx := context.Background()
 	p := spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}
-	_ = o.Print(ctx, linkTo("s1"), 500, p, c.now())
+	_ = o.Print(ctx, linkTo("s1"), 500, c.now(), p, c.now())
 	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
 
 	// refused, then the network fails: kept, without the time from then on
@@ -779,7 +820,7 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 
 	c.advance(wait)
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z", "s1 500 ", "s1 500 ", "s1 490 ")
+	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z print 2026-11-19T10:00:00.000Z", "s1 500  print ", "s1 500  print ", "s1 490 ")
 
 	if left, _ := o.Pending(ctx); len(left) != 0 {
 		t.Fatalf("pending %+v", left)
@@ -794,12 +835,12 @@ func TestRefusedWithoutItsTimeTooIsDropped(t *testing.T) {
 	o, _, c := newOutbox()
 	ctx := context.Background()
 	p := spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0"), Grams: 10}
-	_ = o.Print(ctx, linkTo("s1"), 500, p, c.now())
+	_ = o.Print(ctx, linkTo("s1"), 500, c.now(), p, c.now())
 	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
 
 	send := &fakeSender{answers: []error{failed(400, 0), failed(400, 0)}}
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z", "s1 500 ", "s1 490 2026-11-19T10:00:00.000Z")
+	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z print 2026-11-19T10:00:00.000Z", "s1 500  print ", "s1 490 2026-11-19T10:00:00.000Z")
 
 	if left, _ := o.Pending(ctx); len(left) != 0 {
 		t.Fatalf("pending %+v", left)

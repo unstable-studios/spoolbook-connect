@@ -427,6 +427,9 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 		return
 	}
 
+	// the last look at the amounts is as of then
+	var at time.Time
+
 	for ctx.Err() == nil {
 		err := b.settle(ctx, s)
 		if err == nil {
@@ -441,6 +444,9 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 		if b.Now().Sub(s.Queued) >= GiveUpAfter {
 			b.Log.Error("could not read Materials for a day; print not recorded",
 				"printer", s.Job.DeviceID, "job", s.Job.JobID, "error", err)
+
+			// no telling what the day changed: as the print left them
+			at = s.Ended
 
 			break
 		}
@@ -473,7 +479,7 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 	}
 	b.settleMu.Unlock()
 
-	b.recheck(ctx, s.Job)
+	b.recheck(ctx, s.Job, at)
 	b.wake()
 }
 
@@ -484,8 +490,9 @@ func (b *Bridge) settleKept(ctx context.Context, key string) bool {
 }
 
 // recheck reads each linked spool of a settled print once more: an amount
-// left reported while it settled was held back, and goes now if it moved.
-func (b *Bridge) recheck(ctx context.Context, job Job) {
+// left reported while it settled was held back, and goes now if it moved, as
+// of when it was reported, else at (zero for now).
+func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 	for _, t := range job.Tools {
 		if _, err := b.Links.Get(ctx, t.SpoolID); err != nil {
 			continue
@@ -500,7 +507,7 @@ func (b *Bridge) recheck(ctx context.Context, job Job) {
 			continue
 		}
 
-		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}, b.Now()); err != nil {
+		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}, at); err != nil {
 			b.Log.Warn("could not queue a spool's amount after its print", "spool", t.SpoolID, "error", err)
 		}
 	}
@@ -568,10 +575,15 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 
 	record := s.Outcome == Finished || s.Outcome == Failed
 
-	// the amounts are as the print left them, so they carry its end, not the
-	// time of this read: up to a day later, and the spool may have been
-	// weighed in between
 	for _, q := range out {
+		// as the print left it, not as of this read: that can be a day later,
+		// with the spool weighed in between. Unless Materials told of this
+		// amount since the print.
+		at := s.Ended
+		if seen, ok := b.seen(q.link.OutsideSpool); ok && seen.remaining == q.remaining && seen.changed.After(at) {
+			at = seen.changed
+		}
+
 		if record {
 			p := spoolbook.Print{
 				Print: bridgekit.PrintID(s.Job.DeviceID, s.Job.JobID, s.Job.JobStarted, q.tool),
@@ -580,11 +592,11 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 				Grams: q.grams,
 				File:  s.File,
 			}
-			if err := b.Outbox.Print(ctx, q.link.Spool, q.remaining, p, s.Ended); err != nil {
+			if err := b.Outbox.Print(ctx, q.link.Spool, q.remaining, at, p, s.Ended); err != nil {
 				return err
 			}
 		} else if q.link.Remaining == nil || *q.link.Remaining != q.remaining {
-			if err := b.Outbox.Remaining(ctx, q.link.Spool, q.remaining, s.Ended, 0); err != nil {
+			if err := b.Outbox.Remaining(ctx, q.link.Spool, q.remaining, at, 0); err != nil {
 				return err
 			}
 		}

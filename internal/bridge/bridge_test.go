@@ -405,10 +405,14 @@ func TestPrints(t *testing.T) {
 				}
 				got = append(got, q)
 
-				// the print's end, however late it settled; spool 2's own
-				// amount came before
-				if at := "2026-11-19T10:45:00.000Z"; tc.spools == nil && e.Body.At != at {
-					t.Errorf("at = %q, want %q", e.Body.At, at)
+				// the print's end, however late it settled; an amount that
+				// went on its own while it printed has its own
+				at := "2026-11-19T10:45:00.000Z"
+				if tc.spools != nil && e.Body.Print == nil {
+					at = "2026-11-19T10:00:00.000Z"
+				}
+				if e.Body.At != at || (e.Body.Print != nil && e.Body.Print.At != at) {
+					t.Errorf("at = %q, print %+v, want %q", e.Body.At, e.Body.Print, at)
 				}
 			}
 
@@ -679,6 +683,27 @@ func TestSettleGivesUpAfterADay(t *testing.T) {
 	}
 }
 
+// The day may have held a weighing: an amount read after it doesn't say it is
+// newer than that.
+func TestAmountAfterGivingUpIsAsOfThePrint(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+
+	ended := c.now()
+	m.fail = 1 << 30
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+
+	e := pending(t, b)
+	if len(e) != 1 || e[0].Body.Print != nil || *e[0].Body.Remaining != 780 || e[0].Body.At != spoolbook.Stamp(ended) {
+		t.Fatalf("queued %+v", e)
+	}
+}
+
 func TestSettleIsQuickAndHoldsItsSpool(t *testing.T) {
 	t.Parallel()
 
@@ -917,9 +942,38 @@ func TestSettleQueuesAnAmountHeldBack(t *testing.T) {
 		t.Fatalf("queued %+v", e)
 	}
 
-	// the later amount is as of its own read
-	if e[0].Body.At != spoolbook.Stamp(ended) || e[1].Body.At != spoolbook.Stamp(c.now()) {
-		t.Errorf("at %s and %s, now %s", e[0].Body.At, e[1].Body.At, spoolbook.Stamp(c.now()))
+	// Materials told of 790 a minute after the print, and of 785 not at all
+	if e[0].Body.Print.At != spoolbook.Stamp(ended) || e[0].Body.At != spoolbook.Stamp(ended.Add(time.Minute)) ||
+		e[1].Body.At != spoolbook.Stamp(c.now()) || !c.now().After(ended.Add(time.Minute)) {
+		t.Errorf("print at %s, at %s and %s, now %s", e[0].Body.Print.At, e[0].Body.At, e[1].Body.At, spoolbook.Stamp(c.now()))
+	}
+}
+
+// Down from before the print's end until hours after: Materials changed the
+// amount in between, which the event read late still dates.
+func TestSettleSendsWhenTheAmountLastChanged(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	ended, changed := c.now().Add(time.Hour), c.now().Add(3*time.Hour)
+	c.advance(5 * time.Hour)
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 690}}
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 690}
+
+	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, changed)
+	// told again later, for something else about the spool
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, changed.Add(time.Hour))
+
+	settles, _ := b.settles(ctx)
+	b.Settle(ctx, settles[0])
+
+	e := pending(t, b)
+	if len(e) != 1 || e[0].Body.At != spoolbook.Stamp(changed) || e[0].Body.Print.At != spoolbook.Stamp(ended) {
+		t.Fatalf("queued %+v", e)
 	}
 }
 

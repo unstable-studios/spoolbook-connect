@@ -156,13 +156,18 @@ type Bridge struct {
 	seenAt map[int64]seenWeight
 }
 
-// seenWeight is the last amount Materials reported for a spool, and when.
+// seenWeight is the last amount Materials reported for a spool.
 type seenWeight struct {
 	remaining float64
-	at        time.Time
+	// at is when this module last heard it, and changed when Connect first
+	// saw it, which may be long before.
+	at      time.Time
+	changed time.Time
 }
 
-func (b *Bridge) see(spoolID int64, remaining float64) {
+// see keeps an amount Materials reported at at, and says since when the spool
+// has had it.
+func (b *Bridge) see(spoolID int64, remaining float64, at time.Time) time.Time {
 	b.seenMu.Lock()
 	defer b.seenMu.Unlock()
 
@@ -170,7 +175,13 @@ func (b *Bridge) see(spoolID int64, remaining float64) {
 		b.seenAt = map[int64]seenWeight{}
 	}
 
-	b.seenAt[spoolID] = seenWeight{remaining: remaining, at: b.Now()}
+	if was, ok := b.seenAt[spoolID]; ok && was.remaining == remaining {
+		at = was.changed
+	}
+
+	b.seenAt[spoolID] = seenWeight{remaining: remaining, at: b.Now(), changed: at}
+
+	return at
 }
 
 func (b *Bridge) seen(spoolID int64) (seenWeight, bool) {
@@ -220,7 +231,11 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 		return nil
 	}
 
-	b.see(ev.SpoolID, round(max(ev.Remaining, 0)))
+	if at.IsZero() {
+		at = b.Now()
+	}
+
+	at = b.see(ev.SpoolID, round(max(ev.Remaining, 0)), at)
 
 	link, err := b.Links.Get(ctx, ev.SpoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
