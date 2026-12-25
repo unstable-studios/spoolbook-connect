@@ -704,6 +704,31 @@ func TestAmountAfterGivingUpIsAsOfThePrint(t *testing.T) {
 	}
 }
 
+// Unless Materials told of it, which says when.
+func TestHeldBackAmountAfterGivingUpKeepsItsTime(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+
+	ended, changed := c.now(), c.now().Add(2*time.Hour)
+	m.fail = 1 << 30
+	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+	c.advance(3 * time.Hour)
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, changed)
+
+	settles, _ := b.settles(ctx)
+	b.Settle(ctx, settles[0])
+
+	e := pending(t, b)
+	if len(e) != 1 || *e[0].Body.Remaining != 780 || e[0].Body.At != spoolbook.Stamp(changed) {
+		t.Fatalf("queued %+v", e)
+	}
+}
+
 func TestSettleIsQuickAndHoldsItsSpool(t *testing.T) {
 	t.Parallel()
 

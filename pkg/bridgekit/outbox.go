@@ -515,11 +515,6 @@ func sortEntries(entries []Entry) {
 	slices.SortFunc(entries, func(a, b Entry) int { return cmp.Compare(a.Seq, b.Seq) })
 }
 
-// untimedMargin is how far this machine's clock may be behind spoolbook's
-// without an update queued just after an untimed one looking older than it,
-// where spoolbook doesn't say when it dated that one.
-const untimedMargin = time.Minute
-
 // untimedKey keeps what time spoolbook gave a spool's last amount without one.
 func untimedKey(spool spoolbook.Spool) string {
 	sum := sha256.Sum256([]byte(spool.String()))
@@ -585,15 +580,11 @@ func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Res
 	}
 
 	var kept error
-	if e.Body.At == "" {
-		var unsaid error
-		if mark, unsaid = time.Parse(time.RFC3339Nano, res.Spool.RemainingAt); unsaid != nil {
-			mark = o.now().Add(untimedMargin)
-		}
-
-		kept = PutJSON(ctx, o.kv, untimedKey(e.Spool), mark)
-	} else if passed {
-		// a newer amount with its own time stands now
+	if given, unsaid := time.Parse(time.RFC3339Nano, res.Spool.RemainingAt); e.Body.At == "" && unsaid == nil {
+		kept = PutJSON(ctx, o.kv, untimedKey(e.Spool), given)
+	} else if e.Body.At == "" || passed {
+		// a newer amount with its own time stands now, or spoolbook gave this
+		// one none: it stands by a weighing, or is from before the times
 		if kept = o.kv.Delete(ctx, untimedKey(e.Spool)); errors.Is(kept, ErrNotFound) {
 			kept = nil
 		}

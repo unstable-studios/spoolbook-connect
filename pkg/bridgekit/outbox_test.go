@@ -800,16 +800,34 @@ func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
 	})
 	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
 
-	send := &fakeSender{during: func() {
+	at := "2026-11-19T10:00:01.000Z"
+	send := &fakeSender{dated: at, during: func() {
 		_ = o.Remaining(ctx, linkTo("s1"), 480, c.now(), 0)
 		c.advance(time.Second)
 	}}
 	_, _ = o.Flush(ctx, send)
 	_, _ = o.Flush(ctx, send)
-
-	// spoolbook didn't say when it dated it: a margin past now
-	at := "2026-11-19T10:01:01.000Z"
 	wantSent(t, send, "s1 500  print ", "s1 490 "+at, "s1 480 "+at)
+}
+
+// An answer without a time for the amount: the spool was weighed, and an
+// older amount must still lose to that. What was kept before goes too.
+func TestUntimedAmountSpoolbookGaveNoTime(t *testing.T) {
+	t.Parallel()
+
+	o, kv, c := newOutbox()
+	ctx := context.Background()
+	_ = PutJSON(ctx, kv, untimedKey(linkTo("s1")), c.now().Add(time.Hour))
+	r := 500.0
+	id := PrintID("p", "old", time.Time{}, "0")
+	_ = PutJSON(ctx, kv, printKey(id), Entry{
+		Key: printKey(id), Spool: linkTo("s1"), Body: spoolbook.Update{Remaining: &r, Print: &spoolbook.Print{Print: id}},
+	})
+	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
+
+	send := &fakeSender{}
+	_, _ = o.Flush(ctx, send)
+	wantSent(t, send, "s1 500  print ", "s1 490 "+spoolbook.Stamp(c.now()))
 }
 
 // A clock ahead of spoolbook's: the time goes, not the update.
@@ -823,7 +841,8 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
 
 	// refused, then the network fails: kept, without the time from then on
-	send := &fakeSender{answers: []error{failed(400, 0), networkDown}}
+	dated := spoolbook.Stamp(c.now().Add(time.Hour))
+	send := &fakeSender{answers: []error{failed(400, 0), networkDown}, dated: dated}
 	wait, _ := o.Flush(ctx, send)
 	if left, _ := o.Pending(ctx); len(left) != 2 || left[0].Body.At != "" || left[0].Body.Print == nil || left[0].Attempts != 1 {
 		t.Fatalf("pending %+v", left)
@@ -832,7 +851,7 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 	c.advance(wait)
 	_, _ = o.Flush(ctx, send)
 	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z print 2026-11-19T10:00:00.000Z", "s1 500  print ", "s1 500  print ",
-		"s1 490 "+spoolbook.Stamp(c.now().Add(untimedMargin)))
+		"s1 490 "+dated)
 
 	if left, _ := o.Pending(ctx); len(left) != 0 {
 		t.Fatalf("pending %+v", left)

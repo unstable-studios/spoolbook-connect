@@ -507,7 +507,12 @@ func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 			continue
 		}
 
-		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}, at); err != nil {
+		when := at
+		if told, ok := b.seen(spool.ID); ok && told.remaining == round(max(spool.Remaining, 0)) {
+			when = told.changed
+		}
+
+		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}, when); err != nil {
 			b.Log.Warn("could not queue a spool's amount after its print", "spool", t.SpoolID, "error", err)
 		}
 	}
