@@ -25,6 +25,8 @@ type fakeSender struct {
 	dated string
 	// counted are the prints it says the spool counts
 	counted []spoolbook.CountedPrint
+	// date is spoolbook's clock as it answers
+	date time.Time
 }
 
 func (s *fakeSender) Send(_ context.Context, spool spoolbook.Spool, u spoolbook.Update) (spoolbook.Result, error) {
@@ -38,7 +40,7 @@ func (s *fakeSender) Send(_ context.Context, spool spoolbook.Spool, u spoolbook.
 
 	if len(s.answers) == 0 {
 		res := spoolbook.Result{Changed: !s.unchanged}
-		res.Spool.RemainingAt, res.Spool.Prints = s.dated, s.counted
+		res.Spool.RemainingAt, res.Spool.Prints, res.Date = s.dated, s.counted, s.date
 
 		return res, nil
 	}
@@ -760,7 +762,7 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 
 	// the one behind it goes later, after a restart
 	dated := c.now().Add(3 * time.Second)
-	send := &fakeSender{dated: spoolbook.Stamp(dated)}
+	send := &fakeSender{dated: spoolbook.Stamp(dated), date: dated}
 	wait, _ := o.Flush(ctx, send)
 	c.advance(wait)
 	o = NewOutbox(kv, quiet, c.now)
@@ -799,7 +801,7 @@ func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
 	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
 
 	at := "2026-11-19T10:00:01.000Z"
-	send := &fakeSender{dated: at, during: func() {
+	send := &fakeSender{dated: at, date: c.now().Add(time.Second), during: func() {
 		_ = o.Remaining(ctx, linkTo("s1"), 480, c.now(), 0)
 		c.advance(time.Second)
 	}}
@@ -817,12 +819,15 @@ func TestAmountAfterAPrintWithoutATime(t *testing.T) {
 	id, other := PrintID("p", "old", time.Time{}, "1"), PrintID("p", "other", time.Time{}, "0")
 	at := func(clock string) string { return "2026-11-19T" + clock + ".000Z" }
 
+	noTool := new(-1)
 	cases := []struct {
 		name   string
 		dated  string
 		prints []spoolbook.CountedPrint
 		again  bool
-		want   string
+		// tool is the print's, nil for tool 1 and noTool for none
+		tool *int
+		want string
 	}{
 		{name: "both", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("10:00:00")}}, want: at("10:00:00")},
 		{name: "the amount's is older", dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("10:00:00")}}, want: at("10:00:00")},
@@ -842,6 +847,8 @@ func TestAmountAfterAPrintWithoutATime(t *testing.T) {
 		}, want: at("10:00:00")},
 		{name: "not in the answer", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: other, Tool: 1, At: at("10:01:00")}}, want: at("10:00:00")},
 		{name: "a print that doesn't say when", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}}, want: at("10:00:00")},
+		{name: "on tool 0", tool: new(0), dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, At: at("10:00:00")}}, want: at("10:00:00")},
+		{name: "on no tool", tool: noTool, dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, At: at("10:00:00")}}, want: at("10:00:00")},
 		{name: "neither", prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}, {Print: other, Tool: 1, At: at("10:00:00")}}, want: at("09:30:00")},
 	}
 
@@ -851,17 +858,84 @@ func TestAmountAfterAPrintWithoutATime(t *testing.T) {
 
 			o, kv, c := newOutbox()
 			ctx := context.Background()
-			r, tool := 480.0, 1
+			r, tool := 480.0, tc.tool
+			switch tool {
+			case nil:
+				tool = new(1)
+			case noTool:
+				tool = nil
+			}
+
 			_ = PutJSON(ctx, kv, printKey(id), Entry{
 				Key: printKey(id), Spool: linkTo("s1"),
-				Body: spoolbook.Update{Remaining: &r, Print: &spoolbook.Print{Print: id, Tool: &tool, Grams: 20, Again: tc.again}},
+				Body: spoolbook.Update{Remaining: &r, Print: &spoolbook.Print{Print: id, Tool: tool, Grams: 20, Again: tc.again}},
 			})
 			ended := c.now().Add(-30 * time.Minute)
 			_ = o.Print(ctx, linkTo("s1"), 470, ended, spoolbook.Print{Print: PrintID("p", "next", time.Time{}, "1"), Grams: 10}, ended)
 
-			send := &fakeSender{dated: tc.dated, counted: tc.prints}
+			send := &fakeSender{dated: tc.dated, counted: tc.prints, date: c.now()}
 			_, _ = o.Flush(ctx, send)
 			wantSent(t, send, "s1 480  print ", "s1 470 "+tc.want+" print "+at("09:30:00"))
+		})
+	}
+}
+
+// A time ahead of spoolbook's clock, from a device whose own is wrong, is never
+// kept: every amount sent as of it would be refused until then. One that was
+// kept all the same goes with the first answer.
+func TestTimeAheadOfSpoolbooksClockIsNotKept(t *testing.T) {
+	t.Parallel()
+
+	now := newClock().now()
+	id := PrintID("p", "j", time.Time{}, "0")
+	ahead, arrival := now.Add(48*time.Hour), now.Add(700*time.Millisecond)
+	counted := []spoolbook.CountedPrint{{Print: id, At: spoolbook.Stamp(arrival)}}
+
+	cases := []struct {
+		name string
+		// kept is what an earlier answer left
+		kept    time.Time
+		answers []error
+		dated   time.Time
+		counted []spoolbook.CountedPrint
+		date    time.Time
+		// before is what an amount from a minute before goes as of
+		before time.Time
+	}{
+		{name: "the amount set, refused with the time kept", kept: ahead, answers: []error{failed(400, 0)}, dated: arrival, counted: counted, date: now, before: arrival},
+		{name: "only the print counted, refused with the time kept", kept: ahead, answers: []error{failed(400, 0)}, dated: ahead, counted: counted, date: now, before: arrival},
+		{name: "the network failed in between", kept: ahead, answers: []error{failed(400, 0), networkDown}, dated: ahead, counted: counted, date: now, before: arrival},
+		{name: "typed on a device with its clock ahead", answers: []error{failed(400, 0)}, dated: ahead, date: now, before: now.Add(-time.Minute)},
+		{name: "an answer without a date", kept: ahead, answers: []error{failed(400, 0)}, dated: arrival, counted: counted, before: now.Add(-time.Minute)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			o, kv, c := newOutbox()
+			ctx := context.Background()
+			if !tc.kept.IsZero() {
+				_ = PutJSON(ctx, kv, untimedKey(linkTo("s1")), tc.kept)
+			}
+
+			_ = o.Print(ctx, linkTo("s1"), 480, now, spoolbook.Print{Print: id, Grams: 20}, now)
+			send := &fakeSender{answers: tc.answers, dated: spoolbook.Stamp(tc.dated), counted: tc.counted, date: tc.date}
+			wait, _ := o.Flush(ctx, send)
+			c.advance(wait)
+			_, _ = o.Flush(ctx, send)
+			if left, _ := o.Pending(ctx); len(left) != 0 {
+				t.Fatalf("pending %+v", left)
+			}
+
+			c.advance(time.Hour)
+			send = &fakeSender{}
+			after := now.Add(time.Minute)
+			_ = o.Remaining(ctx, linkTo("s1"), 470, now.Add(-time.Minute), 0)
+			_, _ = o.Flush(ctx, send)
+			_ = o.Remaining(ctx, linkTo("s1"), 460, after, 0)
+			_, _ = o.Flush(ctx, send)
+			wantSent(t, send, "s1 470 "+spoolbook.Stamp(tc.before), "s1 460 "+spoolbook.Stamp(after))
 		})
 	}
 }
@@ -882,7 +956,7 @@ func TestUntimedAmountTheSpoolHadKeepsTheLaterTime(t *testing.T) {
 	})
 	ended := c.now().Add(-30 * time.Minute)
 	// queued behind it, not in its place
-	send := &fakeSender{unchanged: true, dated: spoolbook.Stamp(ended.Add(-time.Hour)), during: func() {
+	send := &fakeSender{unchanged: true, date: c.now(), dated: spoolbook.Stamp(ended.Add(-time.Hour)), during: func() {
 		_ = o.Remaining(ctx, linkTo("s1"), 470, ended, 0)
 	}}
 	_, _ = o.Flush(ctx, send)
@@ -902,7 +976,7 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 
 	// refused, then the network fails: kept, without the time from then on
 	dated := spoolbook.Stamp(c.now().Add(time.Hour))
-	send := &fakeSender{answers: []error{failed(400, 0), networkDown}, dated: dated}
+	send := &fakeSender{answers: []error{failed(400, 0), networkDown}, dated: dated, date: c.now().Add(time.Hour)}
 	wait, _ := o.Flush(ctx, send)
 	if left, _ := o.Pending(ctx); len(left) != 2 || left[0].Body.At != "" || left[0].Body.Print == nil || left[0].Attempts != 1 {
 		t.Fatalf("pending %+v", left)

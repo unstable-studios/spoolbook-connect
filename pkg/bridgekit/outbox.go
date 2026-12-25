@@ -547,13 +547,37 @@ func untimed(u spoolbook.Update) spoolbook.Update {
 	return u
 }
 
-// arrived is what time spoolbook's answer gives an update that went without
-// one: the later of its amount's and its print's, zero for neither. The
-// amount's alone may be from before: spoolbook leaves it as it was where the
-// print is all that changed the amount.
-func arrived(res spoolbook.Result, sent *spoolbook.Print) time.Time {
+// arrived is when the spool's latest amount without a time reached spoolbook,
+// from its answer to one: the latest of the amount's time, that of the print
+// it came with, and kept, from before. The amount's alone may be older:
+// spoolbook leaves it as it was where the print is all that changed the
+// amount. A time ahead of spoolbook's clock counts for nothing, kept too: a
+// device with a wrong clock set it, and spoolbook would refuse every amount
+// sent as of then. So does every time in an answer without a Date.
+//
+// Zero is for none of them: the spool had that amount already and doesn't say
+// since when, as after a weighing, or spoolbook is from before the times. It
+// counted nothing as of now then, so the next amount can keep its own time.
+//
+// An amount the spool had already changes nothing, and its time is of whatever
+// set the same one before. That can be a bit early or late for the next
+// amount, which the answer has no way to tell.
+func arrived(res spoolbook.Result, sent *spoolbook.Print, kept time.Time) time.Time {
+	var at time.Time
+	// Date has whole seconds, so all of its last one may have passed
+	ahead := res.Date.Add(time.Second)
+	take := func(t time.Time) {
+		if t.Before(ahead) {
+			at = later(at, t)
+		}
+	}
+
+	take(kept)
+
 	// a time that can't be read is zero, as none is
-	at, _ := time.Parse(time.RFC3339Nano, res.Spool.RemainingAt)
+	set, _ := time.Parse(time.RFC3339Nano, res.Spool.RemainingAt)
+	take(set)
+
 	if sent == nil {
 		return at
 	}
@@ -571,7 +595,9 @@ func arrived(res spoolbook.Result, sent *spoolbook.Print) time.Time {
 		}
 	}
 
-	return later(at, counted)
+	take(counted)
+
+	return at
 }
 
 // send sends one entry. Its amount goes at least as late as the last one that
@@ -602,17 +628,29 @@ func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Res
 		return res, err
 	}
 
-	// kept only if later: for an amount the spool had already, the answer has
-	// the time from before. No time at all: spoolbook had that amount and
-	// never knew since when, or is from before the times. It counted nothing
-	// as of now then, so nothing has to be sent as later than it was
-	if given := arrived(res, e.Body.Print); given.After(o.notBefore(ctx, e.Spool)) {
-		if err := PutJSON(ctx, o.kv, untimedKey(e.Spool), given); err != nil {
-			o.log.Warn("could not note when a spool's amount went without a time", "spool", e.Spool.String(), "error", err)
-		}
-	}
+	o.keepArrived(ctx, e.Spool, res, e.Body.Print)
 
 	return res, nil
+}
+
+// keepArrived keeps arrived for notBefore, from the answer to an amount that
+// went without a time.
+func (o *Outbox) keepArrived(ctx context.Context, spool spoolbook.Spool, res spoolbook.Result, print *spoolbook.Print) {
+	kept := o.notBefore(ctx, spool)
+	at := arrived(res, print, kept)
+
+	var err error
+	switch {
+	case at.Equal(kept):
+	case at.IsZero():
+		err = o.kv.Delete(ctx, untimedKey(spool))
+	default:
+		err = PutJSON(ctx, o.kv, untimedKey(spool), at)
+	}
+
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		o.log.Warn("could not note when a spool's amount went without a time", "spool", spool.String(), "error", err)
+	}
 }
 
 // Flush sends what is due, oldest first. A spool whose older entry isn't sent

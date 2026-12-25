@@ -46,6 +46,7 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 		got.auth, got.ctype = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &got.body)
+		w.Header().Set("Date", "Thu, 19 Nov 2026 21:30:01 GMT")
 		_, _ = w.Write([]byte(`{"spool":{"id":"s1","remaining":470,"remaining_at":"2026-11-19T21:30:00.5Z",` +
 			`"prints":[{"print":"ab","date":"2026-11-19","grams":5},{"print":"ab","tool":1,"repeat":2,"date":"2026-11-19","at":"2026-11-19T20:59:00.000Z","grams":12.3}]},` +
 			`"revision":7,"changed":true}`))
@@ -60,6 +61,10 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if !res.Date.Equal(time.Date(2026, 11, 19, 21, 30, 1, 0, time.UTC)) {
+		t.Errorf("date = %v", res.Date)
 	}
 
 	if res.Revision != 7 || !res.Changed || res.Spool.Remaining == nil || *res.Spool.Remaining != 470 ||
