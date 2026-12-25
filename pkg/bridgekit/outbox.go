@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -113,11 +114,22 @@ type Outbox struct {
 	seq int64
 	// rateUntil holds every send after a 429: the limit is per token.
 	rateUntil time.Time
+	// removals are the entries that are done with and couldn't be removed, by
+	// key: Flush removes them later instead of sending them again. It forgets
+	// one that is gone from the queue or replaced.
+	removals map[string]removal
 	// settings is the hash of the settings in force.
 	settings string
 	// migrated is set once Migrate has converted every record, after which a
 	// queued update with no spool is one no conversion can fix.
 	migrated atomic.Bool
+}
+
+// removal is one entry to remove: which, and when to try again.
+type removal struct {
+	seq   int64
+	tries int
+	next  time.Time
 }
 
 // SettingsHash is what a pause remembers of the settings: a hash, so the
@@ -148,7 +160,7 @@ func (o *Outbox) UseSettings(ctx context.Context, hash string) error {
 
 // NewOutbox returns the outbox in kv.
 func NewOutbox(kv KV, log *slog.Logger, now func() time.Time) *Outbox {
-	return &Outbox{kv: kv, log: log, now: now}
+	return &Outbox{kv: kv, log: log, now: now, removals: map[string]removal{}}
 }
 
 // remainingKey is per spool. Spool ids can be long, and a key is at most 150
@@ -726,6 +738,8 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 		return 0, err
 	}
 
+	o.forgetRemovals(entries)
+
 	held := map[spoolbook.Spool]bool{}
 	var next time.Time
 	soonest := func(t time.Time) {
@@ -741,6 +755,18 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 
 		// not a copy: the send may take its times off, for the retry too
 		e := &entries[i]
+
+		// it went already, so it holds nothing back
+		if due, ok := o.removalDue(*e); ok {
+			if !due.After(o.now()) {
+				due = o.done(ctx, *e)
+			}
+
+			soonest(due)
+
+			continue
+		}
+
 		if held[e.Spool] {
 			continue
 		}
@@ -760,7 +786,7 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 					"spool", e.Spool.String(), "sent", *sent, "at", e.Body.At, "has", *has)
 			}
 
-			o.done(ctx, *e)
+			soonest(o.done(ctx, *e))
 
 			if paused != nil {
 				o.log.Info("spoolbook takes updates again")
@@ -781,7 +807,7 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 			// sent again, it would be refused again: say so once and drop it
 			o.log.Error("spoolbook refused an update; dropped",
 				"spool", e.Spool.String(), "status", failure.Status, "code", failure.Code, "error", failure.Error())
-			o.done(ctx, *e)
+			soonest(o.done(ctx, *e))
 
 			continue
 
@@ -832,9 +858,8 @@ func (o *Outbox) missing(ctx context.Context, e Entry, failure *spoolbook.Error)
 	if o.now().Sub(since) >= MissingFor {
 		o.log.Error("spoolbook has no such spool; update dropped after a week",
 			"spool", e.Spool.String(), "since", since.Format(time.RFC3339))
-		o.done(ctx, e)
 
-		return time.Time{}
+		return o.done(ctx, e)
 	}
 
 	e.MissingSince = &since
@@ -843,19 +868,65 @@ func (o *Outbox) missing(ctx context.Context, e Entry, failure *spoolbook.Error)
 	return o.retry(ctx, e, wait, failure)
 }
 
-// done removes a sent entry, unless a newer one replaced it meanwhile.
-func (o *Outbox) done(ctx context.Context, e Entry) {
+// done removes an entry that went or was dropped, unless a newer one replaced
+// it meanwhile. Where the store fails, the entry is remembered (removals), and
+// done answers when to call it again. A restart before then sends it again.
+func (o *Outbox) done(ctx context.Context, e Entry) time.Time {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	var held Entry
-	if err := GetJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
-		return
+
+	err := GetJSON(ctx, o.kv, e.Key, &held)
+	if err == nil && held.Seq == e.Seq {
+		err = o.kv.Delete(ctx, e.Key)
 	}
 
-	if err := o.kv.Delete(ctx, e.Key); err != nil && !errors.Is(err, ErrNotFound) {
-		o.log.Warn("could not remove a sent update", "key", e.Key, "error", err)
+	if err == nil || errors.Is(err, ErrNotFound) {
+		delete(o.removals, e.Key)
+		return time.Time{}
 	}
+
+	r := o.removals[e.Key]
+	r.seq = e.Seq
+	r.tries++
+	wait := Backoff(r.tries)
+	r.next = o.now().Add(wait)
+	o.removals[e.Key] = r
+
+	if r.tries == 1 || r.tries%10 == 0 {
+		o.log.Warn("could not remove an update that is done; trying again, without sending it",
+			"spool", e.Spool.String(), "key", e.Key, "attempt", r.tries, "in", wait.String(), "error", err)
+	}
+
+	return r.next
+}
+
+// removalDue says whether an entry only has to be removed, and from when.
+// forgetRemovals ran before, so it isn't for an older one under the same key.
+func (o *Outbox) removalDue(e Entry) (time.Time, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	r, ok := o.removals[e.Key]
+
+	return r.next, ok
+}
+
+// forgetRemovals keeps only the removals of entries that are still queued.
+func (o *Outbox) forgetRemovals(entries []Entry) {
+	queued := make(map[string]int64, len(entries))
+	for _, e := range entries {
+		queued[e.Key] = e.Seq
+	}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	maps.DeleteFunc(o.removals, func(key string, r removal) bool {
+		seq, ok := queued[key]
+		return !ok || seq != r.seq
+	})
 }
 
 // retry puts an entry back for later, unless a newer one replaced it. A store

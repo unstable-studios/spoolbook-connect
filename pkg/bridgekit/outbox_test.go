@@ -471,6 +471,116 @@ func TestBusyStoreReplacesNothing(t *testing.T) {
 	}
 }
 
+// stuckKV refuses the next reads or deletes of a queued update.
+type stuckKV struct {
+	KV
+	gets, deletes int
+}
+
+func (k *stuckKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if k.gets > 0 && strings.HasPrefix(key, outboxPrefix) {
+		k.gets--
+		return nil, errors.New("busy")
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+func (k *stuckKV) Delete(ctx context.Context, key string) error {
+	if k.deletes > 0 && strings.HasPrefix(key, outboxPrefix) {
+		k.deletes--
+		return errors.New("busy")
+	}
+
+	return k.KV.Delete(ctx, key)
+}
+
+// An update went, or was refused for good, and the store doesn't let it be
+// removed. It isn't sent again: only the removal is tried again, with backoff,
+// and nothing waits for it.
+func TestDoneUpdateIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		stuck   stuckKV
+		answers []error
+	}{
+		"the read fails":             {stuckKV{gets: 1}, nil},
+		"the delete fails":           {stuckKV{deletes: 1}, nil},
+		"the read, of a refused one": {stuckKV{gets: 1}, []error{failed(422, 0), nil}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, mem, c := newOutbox()
+			kv := &stuckKV{KV: mem}
+			o := NewOutbox(kv, quiet, c.now)
+			ctx := context.Background()
+			s1, s2 := linkTo("s1"), linkTo("s2")
+			_ = o.Remaining(ctx, s1, 480, c.now(), 0)
+			_ = o.Remaining(ctx, s2, 300, c.now(), 0)
+
+			send := &fakeSender{answers: tc.answers, during: func() { kv.gets, kv.deletes = tc.stuck.gets, tc.stuck.deletes }}
+			wait, err := o.Flush(ctx, send)
+			if err != nil || wait != Backoff(1) || len(send.sent) != 2 {
+				t.Fatalf("again in %v, %v, sent %d", wait, err, len(send.sent))
+			}
+
+			// what comes later for the spool goes at once
+			c.advance(time.Second)
+			_ = o.Tool(ctx, s1, &spoolbook.Loaded{Printer: "p", At: spoolbook.Stamp(c.now())}, nil)
+			if wait, _ := o.Flush(ctx, send); wait != Backoff(1)-time.Second || len(send.sent) != 3 || send.sent[2].Loaded == nil {
+				t.Fatalf("again in %v, sent %+v", wait, send.sent)
+			}
+
+			// it fails once more
+			c.advance(wait)
+			kv.deletes = 1
+			if wait, _ := o.Flush(ctx, send); wait != Backoff(2) {
+				t.Errorf("again in %v after two tries", wait)
+			}
+
+			c.advance(Backoff(2))
+			wait, err = o.Flush(ctx, send)
+			left, _ := o.Pending(ctx)
+			if err != nil || wait != 0 || len(left) != 0 || len(send.sent) != 3 || len(o.removals) != 0 {
+				t.Errorf("again in %v, %v, pending %+v, sent %d, remembers %v", wait, err, left, len(send.sent), o.removals)
+			}
+		})
+	}
+}
+
+// A newer amount took the place of one that couldn't be removed: it is sent,
+// at once. What isn't queued any more isn't remembered.
+func TestDoneUpdateIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	_, mem, c := newOutbox()
+	kv := &stuckKV{KV: mem}
+	o := NewOutbox(kv, quiet, c.now)
+	ctx := context.Background()
+	at := c.now()
+	_ = o.Remaining(ctx, linkTo("s1"), 480, at, 0)
+	_ = o.Remaining(ctx, linkTo("s2"), 300, at, 0)
+
+	send := &fakeSender{during: func() { kv.deletes = 2 }}
+	_, _ = o.Flush(ctx, send)
+	if len(o.removals) != 2 {
+		t.Fatalf("remembers %v", o.removals)
+	}
+
+	c.advance(time.Second)
+	_ = o.Remaining(ctx, linkTo("s1"), 466, c.now(), 0)
+	_ = mem.Delete(ctx, remainingKey(linkTo("s2")))
+	wait, err := o.Flush(ctx, send)
+	wantSent(t, send, "s1 480 "+spoolbook.Stamp(at), "s2 300 "+spoolbook.Stamp(at), "s1 466 "+spoolbook.Stamp(c.now()))
+
+	left, _ := o.Pending(ctx)
+	if err != nil || wait != 0 || len(left) != 0 || len(o.removals) != 0 {
+		t.Errorf("again in %v, %v, pending %+v, remembers %v", wait, err, left, o.removals)
+	}
+}
+
 func TestResumeLiftsAPause(t *testing.T) {
 	t.Parallel()
 
