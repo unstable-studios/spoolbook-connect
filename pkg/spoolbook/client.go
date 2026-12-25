@@ -126,7 +126,21 @@ type Result struct {
 		// the update that set it had no time. Text, so that one in another
 		// form doesn't make the whole answer unreadable.
 		RemainingAt string `json:"remaining_at"`
+		// Prints are the prints the spool counts.
+		Prints []CountedPrint `json:"prints"`
 	} `json:"spool"`
+}
+
+// CountedPrint is a print as the spool holds it.
+type CountedPrint struct {
+	Print string `json:"print"`
+	Tool  int    `json:"tool"`
+	// Repeat is 2 for the second count of the same print (Print.Again), and
+	// so on; 0 for the first.
+	Repeat int `json:"repeat"`
+	// At is when it was counted, by spoolbook's clock where the update that
+	// counted it had no time. Empty for one that doesn't say.
+	At string `json:"at"`
 }
 
 // Class says what to do with a failed write.
