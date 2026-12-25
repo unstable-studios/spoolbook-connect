@@ -146,6 +146,7 @@ type Bridge struct {
 
 	toolsLogged sync.Map
 	namesLogged sync.Map
+	linksLogged sync.Map
 	// toolMu holds tool events, resyncs and relinks to one at a time.
 	toolMu   sync.Mutex
 	cache    readCache
@@ -245,10 +246,23 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 	return b.queue(ctx, ev.SpoolID, remaining, at)
 }
 
+// link is the link of a Materials spool. One that doesn't parse is none, which
+// is logged once: nothing of the spool is sent, nor its part of a print.
+func (b *Bridge) link(ctx context.Context, spoolID int64) (bridgekit.Link, error) {
+	link, err := b.Links.Get(ctx, spoolID)
+	if errors.Is(err, bridgekit.ErrUnreadable) {
+		if _, seen := b.linksLogged.LoadOrStore(spoolID, true); !seen {
+			b.Log.Warn("unreadable link; the spool counts as not linked until it is linked again", "spool", spoolID, "error", err)
+		}
+	}
+
+	return link, err
+}
+
 // queue sends a linked spool's amount, as of at, unless it was the last one
 // queued or the spool is printing. Call it with spoolMu held.
 func (b *Bridge) queue(ctx context.Context, spoolID int64, remaining float64, at time.Time) error {
-	link, err := b.Links.Get(ctx, spoolID)
+	link, err := b.link(ctx, spoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		if b.NewSpool != nil {
 			b.NewSpool()

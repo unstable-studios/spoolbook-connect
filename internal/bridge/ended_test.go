@@ -3,6 +3,8 @@ package bridge
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -266,6 +268,8 @@ func TestBrokenLinkIsNone(t *testing.T) {
 
 	b, m, _, kv := setup(t)
 	ctx := t.Context()
+	var logged strings.Builder
+	b.Log = slog.New(slog.NewTextHandler(&logged, nil))
 	_ = kv.Put(ctx, "link/1", []byte("{"))
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 500}, {ToolID: "1", SpoolID: id(2), Remaining: 400}}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
@@ -280,5 +284,10 @@ func TestBrokenLinkIsNone(t *testing.T) {
 	e := pending(t, b)
 	if len(e) != 1 || e[0].Spool != linkTo("s2") || e[0].Body.Print.Grams != 10 {
 		t.Errorf("queued %+v", e)
+	}
+
+	// its event and its print's settle, and one warning
+	if n := strings.Count(logged.String(), "unreadable link"); n != 1 || !strings.Contains(logged.String(), "spool=1 ") {
+		t.Errorf("warned %d times: %s", n, logged.String())
 	}
 }

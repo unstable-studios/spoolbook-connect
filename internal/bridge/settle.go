@@ -692,7 +692,7 @@ func (b *Bridge) recheck(ctx context.Context, s Settle) error {
 	var errs []error
 
 	for _, t := range s.Job.Tools {
-		_, err := b.Links.Get(ctx, t.SpoolID)
+		_, err := b.link(ctx, t.SpoolID)
 		if errors.Is(err, bridgekit.ErrNotFound) {
 			continue
 		}
@@ -752,7 +752,7 @@ func (b *Bridge) linkedTools(ctx context.Context, job Job) ([]JobTool, map[int64
 	links := map[int64]bridgekit.Link{}
 
 	for _, t := range job.Tools {
-		link, err := b.Links.Get(ctx, t.SpoolID)
+		link, err := b.link(ctx, t.SpoolID)
 		if errors.Is(err, bridgekit.ErrNotFound) {
 			continue
 		}

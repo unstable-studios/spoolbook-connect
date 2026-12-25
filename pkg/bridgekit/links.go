@@ -41,7 +41,8 @@ type Links struct {
 // spool, for the errors people see.
 func NewLinks(kv KV, outside string) *Links { return &Links{kv: kv, outside: outside} }
 
-// Get returns the link of an outside spool, and ErrNotFound for none.
+// Get returns the link of an outside spool, and ErrNotFound for none, which is
+// ErrUnreadable too where one is there and doesn't parse.
 func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	var link Link
 	err := GetJSON(ctx, l.kv, linkKey(id), &link)
@@ -49,7 +50,11 @@ func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	// link) is no link: it is replaced when the spool is linked again. So is
 	// one that doesn't parse, which would else fail every event of the spool
 	// and hold up the other spools of its prints. List still reports that one.
-	if errors.Is(err, ErrUnreadable) || err == nil && (link.OutsideSpool <= 0 || link.Spool.Validate() != nil) {
+	if errors.Is(err, ErrUnreadable) {
+		return Link{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+	}
+
+	if err == nil && (link.OutsideSpool <= 0 || link.Spool.Validate() != nil) {
 		return Link{}, ErrNotFound
 	}
 
