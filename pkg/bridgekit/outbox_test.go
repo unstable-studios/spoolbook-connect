@@ -774,16 +774,12 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 	_, _ = o.Flush(ctx, send)
 	wantSent(t, send, "s1 480 "+spoolbook.Stamp(dated)+" print "+spoolbook.Stamp(happened))
 
-	// one from after has its own time, and the next no longer asks
+	// one from after has its own time
 	after := dated.Add(time.Millisecond)
 	_ = o.Remaining(ctx, linkTo("s1"), 470, after, 0)
 	send = &fakeSender{}
 	_, _ = o.Flush(ctx, send)
 	wantSent(t, send, "s1 470 "+spoolbook.Stamp(after))
-
-	if keys, _ := kv.List(ctx, untimedPrefix); len(keys) != 0 {
-		t.Errorf("still kept: %v", keys)
-	}
 }
 
 // The amount behind an update without a time is replaced while that one is
@@ -811,13 +807,12 @@ func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
 }
 
 // An answer without a time for the amount: the spool was weighed, and an
-// older amount must still lose to that. What was kept before goes too.
+// older amount must still lose to that.
 func TestUntimedAmountSpoolbookGaveNoTime(t *testing.T) {
 	t.Parallel()
 
 	o, kv, c := newOutbox()
 	ctx := context.Background()
-	_ = PutJSON(ctx, kv, untimedKey(linkTo("s1")), c.now().Add(time.Hour))
 	r := 500.0
 	id := PrintID("p", "old", time.Time{}, "0")
 	_ = PutJSON(ctx, kv, printKey(id), Entry{

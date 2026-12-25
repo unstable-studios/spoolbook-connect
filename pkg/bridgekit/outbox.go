@@ -551,14 +551,9 @@ func untimed(u spoolbook.Update) spoolbook.Update {
 // an update refused with its times goes again without them: a wrong clock here
 // costs the times, not the update. e keeps what was sent, for a retry.
 func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Result, error) {
-	var mark time.Time
-	passed := false
-
 	if e.Body.At != "" {
-		if mark = o.notBefore(ctx, e.Spool); !mark.IsZero() {
-			if at, err := time.Parse(time.RFC3339Nano, e.Body.At); err == nil && at.After(mark) {
-				passed = true
-			} else {
+		if mark := o.notBefore(ctx, e.Spool); !mark.IsZero() {
+			if at, err := time.Parse(time.RFC3339Nano, e.Body.At); err != nil || at.Before(mark) {
 				e.Body.At = spoolbook.Stamp(mark)
 			}
 		}
@@ -575,23 +570,16 @@ func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Res
 		res, err = send.Send(ctx, e.Spool, e.Body)
 	}
 
-	if err != nil || e.Body.Remaining == nil {
+	if err != nil || e.Body.Remaining == nil || e.Body.At != "" {
 		return res, err
 	}
 
-	var kept error
-	if given, unsaid := time.Parse(time.RFC3339Nano, res.Spool.RemainingAt); e.Body.At == "" && unsaid == nil {
-		kept = PutJSON(ctx, o.kv, untimedKey(e.Spool), given)
-	} else if e.Body.At == "" || passed {
-		// a newer amount with its own time stands now, or spoolbook gave this
-		// one none: it stands by a weighing, or is from before the times
-		if kept = o.kv.Delete(ctx, untimedKey(e.Spool)); errors.Is(kept, ErrNotFound) {
-			kept = nil
+	// no time in the answer: the spool was weighed, or spoolbook is from
+	// before the times, and nothing has to be sent as later than it was
+	if given, unsaid := time.Parse(time.RFC3339Nano, res.Spool.RemainingAt); unsaid == nil {
+		if err := PutJSON(ctx, o.kv, untimedKey(e.Spool), given); err != nil {
+			o.log.Warn("could not note when a spool's amount went without a time", "spool", e.Spool.String(), "error", err)
 		}
-	}
-
-	if kept != nil {
-		o.log.Warn("could not note whether a spool's amount went with its time", "spool", e.Spool.String(), "error", kept)
 	}
 
 	return res, nil
