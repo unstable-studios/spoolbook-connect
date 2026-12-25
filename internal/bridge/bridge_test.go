@@ -826,6 +826,30 @@ func TestMadeDoesNotGoOverANewerEvent(t *testing.T) {
 	}
 }
 
+// An event keeps the lock from seeing its amount to noting it queued, which
+// Made and a settle's last look rely on.
+func TestOnSpoolHoldsItsLock(t *testing.T) {
+	t.Parallel()
+
+	kv := &overlapKV{KV: bridgekit.NewMemKV()}
+	b := newBridge(kv, &fakeMaterials{}, newClock())
+	ctx := context.Background()
+	_ = b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("s1")})
+
+	ran := false
+	kv.overlap = func() {
+		ran = true
+		if b.spoolMu.TryLock() {
+			b.spoolMu.Unlock()
+			t.Error("another amount for the spool could go in between")
+		}
+	}
+
+	if err := b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, time.Time{}); err != nil || !ran {
+		t.Fatalf("error %v, overlapped %v", err, ran)
+	}
+}
+
 // The same as a settle looks at the spool once more.
 func TestLastLookDoesNotGoOverANewerEvent(t *testing.T) {
 	t.Parallel()
@@ -972,12 +996,13 @@ func TestReconcileWithConnectsRecord(t *testing.T) {
 			}
 			_ = b.OnJobStarted(ctx, "p1", ev)
 
-			if got := b.printing(ctx, 1); got != tc.printing {
+			if got, err := b.printing(ctx, 1); err != nil || got != tc.printing {
 				t.Errorf("printing = %v, want %v", got, tc.printing)
 			}
 
+			// one forgotten has a last look left, which settles nothing
 			settles, _ := b.settles(ctx)
-			if (len(settles) == 1) != tc.settled {
+			if (len(settles) == 1 && !settles[0].Recorded) != tc.settled {
 				t.Fatalf("settles = %+v", settles)
 			}
 
@@ -1010,7 +1035,7 @@ func TestStartForgetsCachedJobs(t *testing.T) {
 	d.current = &DeviceJob{ID: "j1", Started: started}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1", Started: started})
 
-	if !b.printing(ctx, 1) {
+	if printing, _ := b.printing(ctx, 1); !printing {
 		t.Error("a stale cached answer forgot the new print")
 	}
 }
@@ -1187,7 +1212,7 @@ func TestPrintingCachesTheToolsRead(t *testing.T) {
 
 	m.calls = 0
 	for range 5 {
-		b.printing(ctx, 1)
+		_, _ = b.printing(ctx, 1)
 	}
 
 	if m.calls != 1 {
@@ -1195,7 +1220,7 @@ func TestPrintingCachesTheToolsRead(t *testing.T) {
 	}
 
 	c.advance(cacheFor)
-	b.printing(ctx, 1)
+	_, _ = b.printing(ctx, 1)
 	if m.calls != 2 {
 		t.Errorf("not read again after %v", cacheFor)
 	}

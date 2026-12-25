@@ -203,6 +203,19 @@ func (o *Outbox) nextSeq(ctx context.Context) (int64, error) {
 	return o.seq, o.kv.Put(ctx, seqKey, []byte(strconv.FormatInt(o.seq, 10)))
 }
 
+// queued is what waits under key, empty for nothing or for a record that can't
+// be read, which a new one replaces.
+func (o *Outbox) queued(ctx context.Context, key string) (Entry, error) {
+	var e Entry
+
+	err := GetJSON(ctx, o.kv, key, &e)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnreadable) {
+		return Entry{}, nil
+	}
+
+	return e, err
+}
+
 // stamp is at as an update carries it. Nothing queued happened later than
 // now, and spoolbook refuses a time ahead of its clock: none, or a later one,
 // is now.
@@ -221,6 +234,11 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
+	older, err := o.queued(ctx, remainingKey(spool))
+	if err != nil {
+		return err
+	}
+
 	seq, err := o.nextSeq(ctx)
 	if err != nil {
 		return err
@@ -233,8 +251,7 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 	}
 
 	// a 404's clock runs on for the spool, not for one update
-	var older Entry
-	if GetJSON(ctx, o.kv, e.Key, &older) == nil && older.MissingSince != nil {
+	if older.MissingSince != nil {
 		e.MissingSince = older.MissingSince
 		e.NotBefore = later(e.NotBefore, older.NotBefore)
 	}
@@ -281,16 +298,18 @@ func (o *Outbox) Tool(ctx context.Context, spool spoolbook.Spool, loaded *spoolb
 		e.Key, at = unloadKey(spool, unloaded), unloaded.At
 	}
 
-	var older Entry
-	if GetJSON(ctx, o.kv, e.Key, &older) == nil {
-		if stampAfter(older.Body, at) {
-			return nil
-		}
+	older, err := o.queued(ctx, e.Key)
+	if err != nil {
+		return err
+	}
 
-		if older.MissingSince != nil {
-			e.MissingSince = older.MissingSince
-			e.NotBefore = later(e.NotBefore, older.NotBefore)
-		}
+	if stampAfter(older.Body, at) {
+		return nil
+	}
+
+	if older.MissingSince != nil {
+		e.MissingSince = older.MissingSince
+		e.NotBefore = later(e.NotBefore, older.NotBefore)
 	}
 
 	seq, err := o.nextSeq(ctx)
@@ -328,6 +347,11 @@ func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining flo
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
+	older, err := o.queued(ctx, remainingKey(spool))
+	if err != nil {
+		return err
+	}
+
 	seq, err := o.nextSeq(ctx)
 	if err != nil {
 		return err
@@ -340,8 +364,7 @@ func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining flo
 		Seq: seq, NotBefore: o.now(),
 	}
 
-	var older Entry
-	if GetJSON(ctx, o.kv, remainingKey(spool), &older) == nil && older.MissingSince != nil {
+	if older.MissingSince != nil {
 		e.MissingSince = older.MissingSince
 		e.NotBefore = older.NotBefore
 	}

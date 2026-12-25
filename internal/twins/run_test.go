@@ -142,6 +142,37 @@ func runner(m *fakeMaterials) (*Runner, *bridgekit.Links) {
 	return &Runner{KV: kv, Links: links, Materials: m, Now: func() time.Time { return time.Unix(1_800_000_000, 0) }}, links
 }
 
+// busyKV refuses every read, as Connect's store does while its slots are taken.
+type busyKV struct{ bridgekit.KV }
+
+var errBusy = errors.New("busy")
+
+func (busyKV) Get(context.Context, string) ([]byte, error) { return nil, errBusy }
+
+// A link or an end the store doesn't give is not one that isn't there.
+func TestBusyStoreIsNotAMissingRecord(t *testing.T) {
+	r, links := runner(&fakeMaterials{})
+	ctx := context.Background()
+	_ = links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: spoolbook.Spool{Brand: "b", Filament: "f", Spool: "old"}})
+	_ = r.KV.Put(ctx, endsKey(1), []byte("{}"))
+
+	kv := r.KV
+	r.KV, r.Links = busyKV{kv}, bridgekit.NewLinks(busyKV{kv}, "Materials spool")
+	r.Relinked = func(context.Context, int64, *bridgekit.Link) error { t.Error("relinked"); return nil }
+
+	if err := r.link(ctx, 1, "b/f/new"); !errors.Is(err, errBusy) {
+		t.Errorf("link: %v", err)
+	}
+
+	if l, _ := links.Get(ctx, 1); l.Spool.Spool != "old" {
+		t.Errorf("link %+v", l)
+	}
+
+	if _, err := r.ends(ctx); !errors.Is(err, errBusy) {
+		t.Errorf("ends: %v", err)
+	}
+}
+
 func TestAddToMaterialsLinksTheNewSpool(t *testing.T) {
 	m := &fakeMaterials{}
 	r, links := runner(m)

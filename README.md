@@ -36,9 +36,13 @@ your Spoolbook library:
   back. The module checks Connect's own record of the printer
   (`device.jobs`) whenever that spool reports, and every 5 minutes: if
   Connect's last print is this one and it ended, the print is recorded from
-  that record; if the printer has another print or none, it is forgotten. It
-  is also forgotten when the printer starts another print or its spool
-  leaves the tool. If Connect can't be asked, the bound is 48 hours.
+  that record; if the printer has another print or none, it is forgotten. A
+  later print has to have started 30 minutes ago for that, as the settle can
+  still be waiting behind an event that is tried again. It is also forgotten
+  when the module gets the printer's next start. If Connect can't be asked, the
+  bound is 48 hours. The linked spools of a forgotten print are
+  read once more, so an amount held back for it still goes. A spool that has
+  left its tool isn't held back.
 
 - **Twins.** Every spool gets a twin on the other side: a Spoolbook spool
   gets a Materials spool, and a Materials spool, a printer's tagged one
@@ -81,7 +85,8 @@ or 2 minutes have to pass. Materials reports once per whole gram, so a print
 that took under a gram waits the 2 minutes. If Materials doesn't answer, it
 retries with backoff for up to 24 hours, then drops the print and logs it.
 Once a print is settled, each linked spool is read once more, and an amount
-left that was held back while it settled goes out.
+left that was held back while it settled goes out. If Materials doesn't answer
+that read, it is tried again for up to 24 hours, also after a restart.
 
 A settle stuck in that backoff reads the weights only once Materials
 answers. If the printer has started another print by then, the grams can
@@ -91,6 +96,23 @@ settled, or a purge or unload in that window, lands in the next amount left
 rather than in the print's grams. Either way Spoolbook ends up with Materials'
 amount left, unless the spool was weighed or its amount set there since; only
 how the grams are split between the print and the spool's other use can be off.
+
+A print's start needs Materials too, for the weights it starts with. While
+Materials doesn't answer, the start is tried again for 10 minutes after the
+print started, and for at least 2 minutes. If Materials or Connect refuses
+the read, that is 30 seconds. Then the print is skipped, and the log names
+the printer and the print: its grams aren't recorded, only the spool's
+amount left. An outage is waited for once: after a skip, each further start
+gets 5 seconds, until one works or Materials sends an event.
+
+Everything behind a start that is tried again waits. Connect queues up to
+1 MB of this module's events meanwhile, which is over a thousand. A start
+handled late has its weights read late, so its print comes out short by what
+it had used until then. If the print is over by then, its grams aren't known:
+the log says so, and only the amount left is sent. A module that was down for
+a whole print sends that too, if Connect still has the print's events: it
+keeps a printer's last 32 lasting events, or 32 KB, of any type, and replays
+none of them once there were more.
 
 Design: [Spoolbook's spike](https://github.com/unstable-studios/spoolbook/blob/main/docs/spikes/prusa-connect-local.md),
 issue unstable-studios/spoolbook#239.

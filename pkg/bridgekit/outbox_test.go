@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -410,6 +411,63 @@ func TestMissingClockSurvivesANewerUpdate(t *testing.T) {
 	left, _ = o.Pending(ctx)
 	if len(left) != 1 || left[0].MissingSince == nil {
 		t.Fatalf("pending %+v", left)
+	}
+}
+
+// busyKV refuses the next read under outbox/, as Connect's store does while
+// its slots are taken.
+type busyKV struct {
+	KV
+	busy bool
+}
+
+func (k *busyKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if k.busy && strings.HasPrefix(key, outboxPrefix) {
+		k.busy = false
+		return nil, errors.New("busy")
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+// What is queued already is kept when the store doesn't say what that is, and
+// whoever queues hears it.
+func TestBusyStoreReplacesNothing(t *testing.T) {
+	t.Parallel()
+
+	_, mem, c := newOutbox()
+	kv := &busyKV{KV: mem}
+	o := NewOutbox(kv, quiet, c.now)
+	ctx := context.Background()
+	stamp := func(d time.Duration) string { return spoolbook.Stamp(c.now().Add(d)) }
+	s1, s2 := linkTo("s1"), linkTo("s2")
+	_ = o.Remaining(ctx, s1, 500, time.Time{}, 0)
+	_ = o.Tool(ctx, s2, &spoolbook.Loaded{Printer: "new", At: stamp(0)}, nil)
+
+	for name, queue := range map[string]func() error{
+		"amount": func() error { return o.Remaining(ctx, s1, 490, time.Time{}, 0) },
+		"print": func() error {
+			return o.Print(ctx, s1, 480, time.Time{}, spoolbook.Print{Print: PrintID("p", "j", time.Time{}, "0")}, time.Time{})
+		},
+		"an older load": func() error {
+			return o.Tool(ctx, s2, &spoolbook.Loaded{Printer: "old", At: stamp(-time.Hour)}, nil)
+		},
+	} {
+		kv.busy = true
+		if err := queue(); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+
+	left, _ := o.Pending(ctx)
+	if len(left) != 2 || *left[0].Body.Remaining != 500 || left[1].Body.Loaded.Printer != "new" {
+		t.Fatalf("pending %+v", left)
+	}
+
+	// one that can't be read is replaced
+	_ = mem.Put(ctx, remainingKey(s1), []byte("{"))
+	if err := o.Remaining(ctx, s1, 490, time.Time{}, 0); err != nil {
+		t.Error(err)
 	}
 }
 
