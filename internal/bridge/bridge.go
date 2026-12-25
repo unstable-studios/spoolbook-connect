@@ -146,6 +146,7 @@ type Bridge struct {
 
 	toolsLogged sync.Map
 	namesLogged sync.Map
+	linksLogged sync.Map
 	// toolMu holds tool events, resyncs and relinks to one at a time.
 	toolMu   sync.Mutex
 	cache    readCache
@@ -245,10 +246,23 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 	return b.queue(ctx, ev.SpoolID, remaining, at)
 }
 
+// link is the link of a Materials spool. One that doesn't parse is none, which
+// is logged once: nothing of the spool is sent, nor its part of a print.
+func (b *Bridge) link(ctx context.Context, spoolID int64) (bridgekit.Link, error) {
+	link, err := b.Links.Get(ctx, spoolID)
+	if errors.Is(err, bridgekit.ErrUnreadable) {
+		if _, seen := b.linksLogged.LoadOrStore(spoolID, true); !seen {
+			b.Log.Warn("unreadable link; the spool counts as not linked until it is linked again", "spool", spoolID, "error", err)
+		}
+	}
+
+	return link, err
+}
+
 // queue sends a linked spool's amount, as of at, unless it was the last one
 // queued or the spool is printing. Call it with spoolMu held.
 func (b *Bridge) queue(ctx context.Context, spoolID int64, remaining float64, at time.Time) error {
-	link, err := b.Links.Get(ctx, spoolID)
+	link, err := b.link(ctx, spoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		if b.NewSpool != nil {
 			b.NewSpool()
@@ -265,8 +279,8 @@ func (b *Bridge) queue(ctx context.Context, spoolID int64, remaining float64, at
 		return nil
 	}
 
-	if b.printing(ctx, spoolID) {
-		return nil
+	if printing, err := b.printing(ctx, spoolID); err != nil || printing {
+		return err
 	}
 
 	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, at, RemainingDelay); err != nil {
@@ -293,7 +307,8 @@ func (b *Bridge) Made(ctx context.Context, spoolID int64, at time.Time) error {
 	return b.queue(ctx, spoolID, told.remaining, told.changed)
 }
 
-// jobs returns the prints in progress, removing any kept past JobExpiry.
+// jobs returns the prints in progress, removing any kept past JobExpiry or
+// that doesn't parse. A store that doesn't answer is an error.
 func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 	keys, err := b.KV.List(ctx, jobPrefix)
 	if err != nil {
@@ -308,6 +323,10 @@ func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 				continue
 			}
 
+			if !errors.Is(err, bridgekit.ErrUnreadable) {
+				return nil, fmt.Errorf("read %s: %w", key, err)
+			}
+
 			b.Log.Warn("unreadable print record; removed", "key", key, "error", err)
 			_ = b.KV.Delete(ctx, key)
 
@@ -316,7 +335,10 @@ func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 
 		if b.Now().Sub(job.Started) > JobExpiry {
 			b.Log.Info("a print never settled; forgotten", "printer", job.DeviceID, "job", job.JobID)
-			_ = b.KV.Delete(ctx, key)
+
+			if err := b.forget(ctx, job); err != nil {
+				return nil, err
+			}
 
 			continue
 		}
@@ -341,6 +363,17 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 	if _, err := b.KV.Get(ctx, key); err == nil {
 		// a replay after a restart: the first reading is the one to keep
 		return nil
+	} else if !errors.Is(err, bridgekit.ErrNotFound) {
+		return err
+	}
+
+	open, err := b.jobs(ctx)
+	if err != nil {
+		return err
+	}
+
+	if over, err := b.over(ctx, deviceID, ev, open); err != nil || over {
+		return err
 	}
 
 	b.forgetJobs(deviceID)
@@ -350,14 +383,14 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 		return fmt.Errorf("read the tools of %s: %w", deviceID, err)
 	}
 
-	older, err := b.KV.List(ctx, jobPrefix+deviceID+"/")
-	if err != nil {
-		return err
-	}
+	for _, o := range open {
+		if o.DeviceID != deviceID {
+			continue
+		}
 
-	for _, k := range older {
-		b.Log.Info("a print never settled; forgotten", "key", k)
-		if err := b.KV.Delete(ctx, k); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+		b.Log.Info("a print never settled; forgotten", "printer", deviceID, "job", o.JobID)
+
+		if err := b.forget(ctx, o); err != nil {
 			return err
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -17,6 +18,11 @@ import (
 
 // ErrNotFound is a key with no record.
 var ErrNotFound = errors.New("bridgekit: no record")
+
+// ErrUnreadable is a record that is there and doesn't parse. Any other error
+// but ErrNotFound is the store not answering, which says nothing of the
+// record: Connect refuses a call while too many run.
+var ErrUnreadable = errors.New("bridgekit: unreadable record")
 
 // KV is the module's key/value store (stateapi.Records in Connect).
 type KV interface {
@@ -27,14 +33,19 @@ type KV interface {
 	List(ctx context.Context, prefix string) ([]string, error)
 }
 
-// GetJSON reads the record at key into into.
+// GetJSON reads the record at key into into. It answers ErrNotFound for none
+// and ErrUnreadable for one that doesn't parse.
 func GetJSON(ctx context.Context, kv KV, key string, into any) error {
 	raw, err := kv.Get(ctx, key)
 	if err != nil {
 		return err
 	}
 
-	return json.Unmarshal(raw, into)
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnreadable, err)
+	}
+
+	return nil
 }
 
 // PutJSON writes v as JSON at key.
