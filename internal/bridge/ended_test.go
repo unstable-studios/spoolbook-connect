@@ -81,6 +81,53 @@ func TestWindowReadAgain(t *testing.T) {
 	}
 }
 
+// Only the ended print's own events come again, with no later print to tell it
+// by.
+func TestEndedPrintReadAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		settles bool
+		grams   float64
+	}{
+		"settled":   {settles: true, grams: 10},
+		"forgotten": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			b, s, c := setupSilent(t)
+			ctx := t.Context()
+			start := JobStarted{JobID: "j1", Started: s.current.Started}
+			settle := JobSettled{JobID: "j1", Started: start.Started, Ended: c.now().Add(time.Minute), Outcome: Finished}
+			s.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 790}}
+			s.spools[1] = MaterialsSpool{ID: 1, Remaining: 790}
+			s.current = nil
+			c.advance(2 * time.Minute)
+
+			for range 2 {
+				if tc.settles {
+					_ = settled(b, ctx, "p1", settle)
+				} else {
+					b.Reconcile(ctx)
+				}
+
+				if err := b.OnJobStarted(ctx, "p1", start); err != nil {
+					t.Fatal(err)
+				}
+
+				if jobs, _ := b.Jobs(ctx); len(jobs) != 0 {
+					t.Fatalf("open again: %+v", jobs)
+				}
+			}
+
+			if e := pending(t, b); tc.settles && (len(e) != 1 || e[0].Body.Print.Grams != tc.grams) {
+				t.Errorf("queued %+v", e)
+			}
+		})
+	}
+}
+
 // A start given up on and read again after the printer's next one: the open
 // print stays.
 func TestOlderStartLeavesTheOpenPrint(t *testing.T) {
