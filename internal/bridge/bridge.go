@@ -165,9 +165,8 @@ type seenWeight struct {
 	changed time.Time
 }
 
-// see keeps an amount Materials reported at at, and says since when the spool
-// has had it.
-func (b *Bridge) see(spoolID int64, remaining float64, at time.Time) time.Time {
+// see keeps an amount Materials reported at at.
+func (b *Bridge) see(spoolID int64, remaining float64, at time.Time) {
 	b.seenMu.Lock()
 	defer b.seenMu.Unlock()
 
@@ -180,8 +179,6 @@ func (b *Bridge) see(spoolID int64, remaining float64, at time.Time) time.Time {
 	}
 
 	b.seenAt[spoolID] = seenWeight{remaining: remaining, at: b.Now(), changed: at}
-
-	return at
 }
 
 func (b *Bridge) seen(spoolID int64) (seenWeight, bool) {
@@ -235,7 +232,7 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 		at = b.Now()
 	}
 
-	at = b.see(ev.SpoolID, round(max(ev.Remaining, 0)), at)
+	b.see(ev.SpoolID, round(max(ev.Remaining, 0)), at)
 
 	link, err := b.Links.Get(ctx, ev.SpoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
@@ -266,6 +263,18 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 	b.wake()
 
 	return b.Links.Noted(ctx, link.OutsideSpool, link.Spool, remaining)
+}
+
+// Made runs once a spoolbook spool was made for a Materials spool and linked,
+// with the amount it was made with, as of at. What Materials told of since had
+// no link to go to: it goes now.
+func (b *Bridge) Made(ctx context.Context, spoolID int64, remaining float64, at time.Time) error {
+	told, ok := b.seen(spoolID)
+	if !ok || told.remaining == round(max(remaining, 0)) || !told.changed.After(at) {
+		return nil
+	}
+
+	return b.OnSpool(ctx, SpoolEvent{SpoolID: spoolID, Remaining: told.remaining}, told.changed)
 }
 
 // jobs returns the prints in progress, removing any kept past JobExpiry.

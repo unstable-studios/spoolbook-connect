@@ -129,6 +129,22 @@ func TestSendWritesOnlyWhatIsSet(t *testing.T) {
 	}
 }
 
+// A spool with years of prints answers all of them.
+func TestSendReadsALongHistory(t *testing.T) {
+	t.Parallel()
+
+	prints := strings.Repeat(`{"print":"`+strings.Repeat("a", 64)+`","grams":12.3,"at":"2026-11-19T20:59:00.000Z"},`, 2000)
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"spool":{"prints":[` + strings.TrimSuffix(prints, ",") + `],"remaining":470},"revision":7,"changed":true}`))
+	})
+
+	remaining := 470.0
+	res, err := c.Send(context.Background(), Spool{"prusament", "pla", "s1"}, Update{Remaining: &remaining})
+	if err != nil || res.Spool.Remaining == nil || *res.Spool.Remaining != 470 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+}
+
 func TestSendClassifiesFailures(t *testing.T) {
 	t.Parallel()
 

@@ -34,8 +34,9 @@ type fakeMaterials struct {
 	readings [][]Tool
 	spools   map[int64]MaterialsSpool
 	calls    int
-	// fail fails the next calls to Tools
-	fail int
+	// fail fails the next calls to Tools, failSpool every one to Spool
+	fail      int
+	failSpool bool
 	// onTools runs once, at the next call to Tools
 	onTools func()
 }
@@ -63,6 +64,10 @@ func (m *fakeMaterials) Tools(_ context.Context, device string) ([]Tool, error) 
 }
 
 func (m *fakeMaterials) Spool(_ context.Context, n int64) (MaterialsSpool, error) {
+	if m.failSpool {
+		return MaterialsSpool{}, errors.New("materials down")
+	}
+
 	s, ok := m.spools[n]
 	if !ok {
 		return MaterialsSpool{}, bridgekit.ErrNotFound
@@ -704,27 +709,68 @@ func TestAmountAfterGivingUpIsAsOfThePrint(t *testing.T) {
 	}
 }
 
-// Unless Materials told of it, which says when.
+// Unless Materials told of it, which says when, and is enough while Materials
+// is still down.
 func TestHeldBackAmountAfterGivingUpKeepsItsTime(t *testing.T) {
+	t.Parallel()
+
+	for _, down := range []bool{false, true} {
+		b, m, c, _ := setup(t)
+		ctx := context.Background()
+		m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+		_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+		m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+
+		ended, changed := c.now(), c.now().Add(2*time.Hour)
+		m.fail, m.failSpool = 1<<30, down
+		_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+		c.advance(3 * time.Hour)
+		_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, changed)
+
+		settles, _ := b.settles(ctx)
+		b.Settle(ctx, settles[0])
+
+		e := pending(t, b)
+		if len(e) != 1 || *e[0].Body.Remaining != 780 || e[0].Body.At != spoolbook.Stamp(changed) {
+			t.Fatalf("spools down %v: queued %+v", down, e)
+		}
+	}
+}
+
+// A settle that worked queued the newest amount: an older one told of doesn't
+// go after it because the last look failed.
+func TestFailedLastLookSendsNothingOlder(t *testing.T) {
 	t.Parallel()
 
 	b, m, c, _ := setup(t)
 	ctx := context.Background()
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
-	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 795}, c.now())
+	c.advance(time.Hour)
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 780}}
+	m.failSpool = true
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: Cancelled, Ended: c.now()})
 
-	ended, changed := c.now(), c.now().Add(2*time.Hour)
-	m.fail = 1 << 30
-	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
-	c.advance(3 * time.Hour)
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, changed)
+	if e := pending(t, b); len(e) != 1 || *e[0].Body.Remaining != 780 {
+		t.Fatalf("queued %+v", e)
+	}
+}
 
-	settles, _ := b.settles(ctx)
-	b.Settle(ctx, settles[0])
+// Linked to another spoolbook spool: the next event goes there as of itself,
+// not as of when the amount was first seen, which that spool may be newer than.
+func TestAmountAfterARelinkHasItsEventsTime(t *testing.T) {
+	t.Parallel()
+
+	b, _, c, _ := setup(t)
+	ctx := context.Background()
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 700}, c.now())
+	_ = b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("other")})
+	c.advance(time.Hour)
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 700}, c.now())
 
 	e := pending(t, b)
-	if len(e) != 1 || *e[0].Body.Remaining != 780 || e[0].Body.At != spoolbook.Stamp(changed) {
+	if len(e) != 2 || e[1].Spool != linkTo("other") || e[1].Body.At != spoolbook.Stamp(c.now()) {
 		t.Fatalf("queued %+v", e)
 	}
 }
@@ -995,9 +1041,10 @@ func TestSettleSendsWhenTheAmountLastChanged(t *testing.T) {
 	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, changed.Add(time.Hour))
 
 	// and the other way around: read before its event got here
-	_ = b.see(2, 300, c.now())
-	if at := b.see(2, 300, changed); !at.Equal(changed) {
-		t.Errorf("spool 2 changed at %v, want %v", at, changed)
+	b.see(2, 300, c.now())
+	b.see(2, 300, changed)
+	if told, _ := b.seen(2); !told.changed.Equal(changed) {
+		t.Errorf("spool 2 changed at %v, want %v", told.changed, changed)
 	}
 
 	settles, _ := b.settles(ctx)

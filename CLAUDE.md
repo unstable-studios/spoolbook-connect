@@ -50,7 +50,8 @@ sh scripts/ui-build.sh check     # the browser half: lint, format, types, tests,
   `spoolRenames`). An amount or a print is queued with the time it happened
   (`at`, `print.at`), never the time it is sent. One queued by 0.3.8 or older
   has none and goes without; `untimed/` keeps when that arrived, and an older
-  amount for the spool is sent as of then. No SDK imports.
+  amount for the spool is sent as of then. A new spool is sent as of the stock
+  read its amount is from (`internal/twins`). No SDK imports.
 - `pkg/spoolbook`: the token API client. No SDK imports.
 - `ui/`: the browser half, Svelte 5 on Connect's `@prusa/connect-ui` (Spools
   page, Connection tab, printer section, dashboard card), registered in `ui/src/index.ts` and

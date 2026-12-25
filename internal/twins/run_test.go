@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
 	"github.com/unstable-studios/spoolbook-connect/internal/match"
 	"github.com/unstable-studios/spoolbook-connect/internal/setup"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
@@ -19,6 +21,8 @@ import (
 // fakeMaterials is Materials in memory. lose drops the next Add's answer
 // after the spool is made, as a crash between the two would.
 type fakeMaterials struct {
+	// onStock runs once the stock was read
+	onStock func()
 	stock   []MSpool
 	next    int64
 	customs map[string]Custom
@@ -30,7 +34,14 @@ type fakeMaterials struct {
 	patches map[int64][]Patch
 }
 
-func (f *fakeMaterials) Stock(context.Context) ([]MSpool, error) { return f.stock, nil }
+func (f *fakeMaterials) Stock(context.Context) ([]MSpool, error) {
+	stock := f.stock
+	if f.onStock != nil {
+		f.onStock()
+	}
+
+	return stock, nil
+}
 
 func (f *fakeMaterials) Add(_ context.Context, d Draft) (int64, error) {
 	if f.gone[d.Material] {
@@ -84,6 +95,8 @@ func (f *fakeMaterials) Merge(_ context.Context, id, into int64) error {
 // fakeSpoolbook makes spools at "<variant or opt>/<key id>", refusing keys
 // listed in refuse.
 type fakeSpoolbook struct {
+	// behind refuses every time, as one ahead of spoolbook's clock
+	behind   bool
 	requests [][]spoolbook.CreateSpool
 	refuse   map[string]bool
 }
@@ -94,6 +107,15 @@ func (f *fakeSpoolbook) Create(_ context.Context, spools []spoolbook.CreateSpool
 	var res spoolbook.CreateResult
 
 	for _, c := range spools {
+		if f.behind && c.At != "" {
+			res.Spools = append(res.Spools, spoolbook.Created{Key: c.Key, Error: &struct {
+				Code  string `json:"code"`
+				Title string `json:"title"`
+			}{spoolbook.CreateInvalid, "at is in the future."}})
+
+			continue
+		}
+
 		if f.refuse[c.Key] {
 			res.Spools = append(res.Spools, spoolbook.Created{Key: c.Key, Error: &struct {
 				Code  string `json:"code"`
@@ -605,5 +627,111 @@ func TestAddToSpoolbookSaysTheTokenCantAdd(t *testing.T) {
 
 	if len(rep.Failed) != 1 || rep.Failed[0].Code != CodeTokenScope || rep.Failed[0].Reason != setup.TokenScope {
 		t.Fatalf("report %+v", rep)
+	}
+}
+
+func addAction(id int64) Action {
+	return Action{Kind: AddToSpoolbook, Materials: id, Target: &spoolbook.CreateTarget{OPT: "opt"}}
+}
+
+// Spoolbook's clock is behind: the time goes, not the spool. One refused for
+// something else isn't sent again.
+func TestCreateRefusedForItsTimeGoesWithout(t *testing.T) {
+	m := &fakeMaterials{stock: []MSpool{{Spool: match.Spool{ID: 1, UUID: "u-1", Remaining: 800}}}}
+	r, links := runner(m)
+	sb := &fakeSpoolbook{behind: true}
+	r.Use(sb)
+
+	if err := r.Do(context.Background(), addAction(1), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(sb.requests) != 2 || sb.requests[0][0].At != spoolbook.Stamp(r.now()) || sb.requests[1][0].At != "" ||
+		*sb.requests[1][0].Remaining != 800 {
+		t.Fatalf("sent %+v", sb.requests)
+	}
+
+	if _, err := links.Get(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+
+	sb = &fakeSpoolbook{refuse: map[string]bool{CreateKey("u-1"): true}}
+	r.Use(sb)
+	if err := r.Do(context.Background(), addAction(1), nil); err == nil || len(sb.requests) != 1 {
+		t.Fatalf("error %v, sent %+v", err, sb.requests)
+	}
+}
+
+// bridgeMaterials is a printer whose one spool has what remaining says.
+type bridgeMaterials struct{ remaining float64 }
+
+func (m *bridgeMaterials) Tools(context.Context, string) ([]bridge.Tool, error) {
+	id := int64(1)
+	return []bridge.Tool{{ToolID: "0", SpoolID: &id, Remaining: m.remaining}}, nil
+}
+
+func (m *bridgeMaterials) Spool(context.Context, int64) (bridge.MaterialsSpool, error) {
+	return bridge.MaterialsSpool{ID: 1, Remaining: m.remaining}, nil
+}
+
+// A print ends after the stock was read and before the twin is made with what
+// it said. Whether the print settles before or after the link, its amount is
+// queued as of its end, which is after the time the twin was made with.
+func TestPrintEndingBeforeTheCreateStillCounts(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		ctx := context.Background()
+		now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+		read, ended := now, now.Add(time.Minute)
+		clock := func() time.Time { return now }
+
+		kv := bridgekit.NewMemKV()
+		bm := &bridgeMaterials{remaining: 800}
+		b := bridge.New(kv, bm, slog.New(slog.DiscardHandler), clock)
+		b.Sleep = func(_ context.Context, d time.Duration) error {
+			now = now.Add(d)
+			return nil
+		}
+		if err := b.OnJobStarted(ctx, "p1", bridge.JobStarted{JobID: "j1"}); err != nil {
+			t.Fatal(err)
+		}
+
+		settle := func() {
+			s := bridge.Settle{Job: bridge.Job{DeviceID: "p1", JobID: "j1", Tools: []bridge.JobTool{{ToolID: "0", SpoolID: 1, Remaining: 800}}},
+				Outcome: bridge.Finished, Ended: ended, Queued: now}
+			if err := bridgekit.PutJSON(ctx, kv, "settle/p1/j1", s); err != nil {
+				t.Fatal(err)
+			}
+			b.Settle(ctx, s)
+		}
+
+		m := &fakeMaterials{stock: []MSpool{{Spool: match.Spool{ID: 1, UUID: "u-1", Remaining: 800}}}}
+		m.onStock = func() {
+			now, bm.remaining = ended, 690
+			_ = b.OnSpool(ctx, bridge.SpoolEvent{SpoolID: 1, Remaining: 690}, now)
+			_ = b.OnJobSettled(ctx, "p1", bridge.JobSettled{JobID: "j1", Outcome: bridge.Finished, Ended: ended})
+			if !late {
+				settle()
+			}
+			now = now.Add(2 * time.Minute)
+		}
+		sb := &fakeSpoolbook{}
+		r := &Runner{KV: kv, Links: b.Links, Materials: m, Made: b.Made, Now: clock}
+		r.Use(sb)
+
+		if err := r.Do(ctx, addAction(1), nil); err != nil {
+			t.Fatal(err)
+		}
+		if late {
+			settle()
+		}
+
+		if c := sb.requests[0][0]; *c.Remaining != 800 || c.At != spoolbook.Stamp(read) {
+			t.Fatalf("late %v: made with %v at %s", late, *c.Remaining, c.At)
+		}
+
+		e, err := b.Outbox.Pending(ctx)
+		if err != nil || len(e) != 1 || *e[0].Body.Remaining != 690 || e[0].Body.At != spoolbook.Stamp(ended) {
+			t.Fatalf("late %v: queued %+v, %v", late, e, err)
+		}
 	}
 }

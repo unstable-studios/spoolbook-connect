@@ -66,7 +66,9 @@ Each amount says since when the spool had it, and each print when it ended
 Spoolbook 0.1.95 and later use them, so an amount that arrives late doesn't
 replace one set or weighed in Spoolbook since; an older Spoolbook ignores them.
 The amount after a print is dated by the print's end, or by Materials' own
-event where that told of the same amount later.
+event where that told of the same amount later. A new Spoolbook spool's amount
+is dated by when Materials was read for it, and one Materials told of since
+goes once the spool is linked.
 
 **Grams and timing.** A settled print is handed to a worker, so the event
 stream never waits on it, and it is kept in the store until its updates are
@@ -298,7 +300,8 @@ arrived: with its own it would look older, and Spoolbook would leave it out.
   they are dropped and logged.
 - Gives up on 400, 413 and 422, logging each once: the update doesn't fit. An
   amount or a print refused with a 400 is first sent again without its time:
-  Spoolbook refuses one more than 5 minutes ahead of its clock.
+  Spoolbook refuses one more than 5 minutes ahead of its clock. A new spool
+  Spoolbook calls invalid is sent again the same way.
 - Spoolbook answers 200 and keeps its own amount when the spool was weighed or
   its amount set since. That is logged and not sent again.
 - The times are this machine's clock, in UTC. If it runs behind, Spoolbook

@@ -491,24 +491,34 @@ func (b *Bridge) settleKept(ctx context.Context, key string) bool {
 
 // recheck reads each linked spool of a settled print once more: an amount
 // left reported while it settled was held back, and goes now if it moved, as
-// of when it was reported, else at (zero for now).
+// of when it was reported, else at. at is zero, for now, unless the settle
+// gave up: nothing was queued then, so with Materials still down the last
+// amount it told of goes.
 func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 	for _, t := range job.Tools {
 		if _, err := b.Links.Get(ctx, t.SpoolID); err != nil {
 			continue
 		}
 
-		spool, err := b.Materials.Spool(ctx, t.SpoolID)
-		if err != nil {
-			if !errors.Is(err, bridgekit.ErrNotFound) {
-				b.Log.Warn("could not read a spool after its print", "spool", t.SpoolID, "error", err)
-			}
+		told, ok := b.seen(t.SpoolID)
 
+		spool, err := b.Materials.Spool(ctx, t.SpoolID)
+		if errors.Is(err, bridgekit.ErrNotFound) {
 			continue
 		}
 
+		if err != nil {
+			b.Log.Warn("could not read a spool after its print", "spool", t.SpoolID, "error", err)
+
+			if at.IsZero() || !ok {
+				continue
+			}
+
+			spool = MaterialsSpool{ID: t.SpoolID, Remaining: told.remaining}
+		}
+
 		when := at
-		if told, ok := b.seen(spool.ID); ok && told.remaining == round(max(spool.Remaining, 0)) {
+		if ok && told.remaining == round(max(spool.Remaining, 0)) {
 			when = told.changed
 		}
 

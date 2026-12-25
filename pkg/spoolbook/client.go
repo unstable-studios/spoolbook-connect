@@ -314,7 +314,7 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 	}
 	defer res.Body.Close()
 
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, maxWriteAnswer))
 
 	if res.StatusCode == http.StatusOK {
 		var out Result
@@ -477,9 +477,16 @@ type CreateSpool struct {
 	Key       string       `json:"key"`
 	Target    CreateTarget `json:"target"`
 	Remaining *float64     `json:"remaining,omitempty"`
-	Tag       string       `json:"tag,omitempty"`
-	Location  string       `json:"location,omitempty"`
+	// At is when Remaining was so (Stamp), empty for as it arrives. A
+	// spoolbook from before the times ignores it.
+	At       string `json:"at,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Location string `json:"location,omitempty"`
 }
+
+// CreateInvalid is the code for a value spoolbook doesn't take, such as an At
+// ahead of its clock.
+const CreateInvalid = "invalid"
 
 // Created is what spoolbook did with one CreateSpool: its path, or why not.
 type Created struct {
@@ -498,8 +505,9 @@ type CreateResult struct {
 	Spools   []Created `json:"spools"`
 }
 
-// maxCreateAnswer bounds a create answer.
-const maxCreateAnswer = 1 << 20
+// maxWriteAnswer bounds the answer to a write. An update answers the whole
+// spool, every print it had with it.
+const maxWriteAnswer = 1 << 20
 
 // Create makes up to MaxCreate spools in one request
 // (POST /api/libraries/<library>/spools). A failure is an *Error, classed as
@@ -511,7 +519,7 @@ func (c *Client) Create(ctx context.Context, spools []CreateSpool) (CreateResult
 
 	var out CreateResult
 	err := c.do(ctx, http.MethodPost, c.base.JoinPath("api", "libraries", c.library, "spools"),
-		map[string]any{"spools": spools}, maxCreateAnswer, &out)
+		map[string]any{"spools": spools}, maxWriteAnswer, &out)
 
 	return out, err
 }
