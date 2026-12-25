@@ -830,19 +830,19 @@ func TestAmountAfterAPrintWithoutATime(t *testing.T) {
 		{name: "counted before, its amount set again", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("09:45:00")}}, want: at("10:00:00")},
 		{name: "counted before, nothing changed", dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("09:45:00")}}, want: at("09:45:00")},
 		{name: "among others", dated: at("08:00:00"), prints: []spoolbook.CountedPrint{
-			{Print: other, At: at("09:50:00")},
-			{Print: id, At: at("09:51:00")},
+			{Print: other, Tool: 1, At: at("09:50:00")},
 			{Print: id, Tool: 1, At: at("09:45:00")},
-			{Print: id, Tool: 1, Repeat: 2, At: at("09:52:00")},
-			{Print: other, At: at("09:53:00")},
+			{Print: id, Tool: 1, Repeat: 2, At: at("09:51:00")},
+			{Print: id, At: at("09:52:00")},
+			{Print: other, Tool: 1, At: at("09:53:00")},
 		}, want: at("09:45:00")},
 		{name: "sent as printed again", again: true, prints: []spoolbook.CountedPrint{
 			{Print: id, Tool: 1, At: at("09:00:00")},
 			{Print: id, Tool: 1, Repeat: 2, At: at("10:00:00")},
 		}, want: at("10:00:00")},
-		{name: "not in the answer", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: other, At: at("10:01:00")}}, want: at("10:00:00")},
+		{name: "not in the answer", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: other, Tool: 1, At: at("10:01:00")}}, want: at("10:00:00")},
 		{name: "a print that doesn't say when", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}}, want: at("10:00:00")},
-		{name: "neither", prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}, {Print: other, At: at("10:00:00")}}, want: at("09:30:00")},
+		{name: "neither", prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}, {Print: other, Tool: 1, At: at("10:00:00")}}, want: at("09:30:00")},
 	}
 
 	for _, tc := range cases {
