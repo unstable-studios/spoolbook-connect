@@ -67,6 +67,32 @@ type settler struct {
 	wake     chan struct{}
 }
 
+// callTimeout bounds one read of Connect or Materials. One that never answers
+// would otherwise stop the event stream, which waits for it, or for the lock
+// it is made under, and hold a settling print's spools back for good.
+const callTimeout = 30 * time.Second
+
+func (b *Bridge) readTools(ctx context.Context, deviceID string) ([]Tool, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+
+	return b.Materials.Tools(ctx, deviceID)
+}
+
+func (b *Bridge) readSpool(ctx context.Context, id int64) (MaterialsSpool, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+
+	return b.Materials.Spool(ctx, id)
+}
+
+func (b *Bridge) readJobs(ctx context.Context, deviceID string) (current, last *DeviceJob, err error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+
+	return b.Devices.Jobs(ctx, deviceID)
+}
+
 func (b *Bridge) cachedTools(ctx context.Context, deviceID string) ([]Tool, error) {
 	b.cache.mu.Lock()
 	if c, ok := b.cache.tools[deviceID]; ok && b.Now().Sub(c.at) < cacheFor {
@@ -75,7 +101,7 @@ func (b *Bridge) cachedTools(ctx context.Context, deviceID string) ([]Tool, erro
 	}
 	b.cache.mu.Unlock()
 
-	tools, err := b.Materials.Tools(ctx, deviceID)
+	tools, err := b.readTools(ctx, deviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +124,7 @@ func (b *Bridge) cachedJobs(ctx context.Context, deviceID string) (current, last
 	}
 	b.cache.mu.Unlock()
 
-	current, last, err = b.Devices.Jobs(ctx, deviceID)
+	current, last, err = b.readJobs(ctx, deviceID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -116,7 +142,10 @@ func (b *Bridge) cachedJobs(ctx context.Context, deviceID string) (current, last
 // printing reports whether a spool belongs to a print still open: one whose
 // settle is being worked out, or one that started with it on a tool, that
 // Connect still has as the printer's current print, and whose tool still
-// holds it.
+// holds it. Connect without an answer in callTimeout leaves it to the tools,
+// and Materials without one means yes: the amount is held back, and the
+// print's settle sends it. Only those reads are bounded, not the records
+// written on the way: a settle is kept whole or not at all.
 func (b *Bridge) printing(ctx context.Context, spoolID int64) bool {
 	settles, err := b.settles(ctx)
 	if err != nil {
@@ -509,7 +538,7 @@ func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) error {
 	before, ok := b.seen(spoolID)
 
-	spool, err := b.Materials.Spool(ctx, spoolID)
+	spool, err := b.readSpool(ctx, spoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		return nil
 	}
@@ -671,7 +700,7 @@ func (b *Bridge) settledTools(ctx context.Context, deviceID string, starts []Job
 	}
 
 	read := func() ([]Tool, string, error) {
-		tools, err := b.Materials.Tools(ctx, deviceID)
+		tools, err := b.readTools(ctx, deviceID)
 		if err != nil {
 			return nil, "", fmt.Errorf("read the tools of %s: %w", deviceID, err)
 		}

@@ -826,6 +826,30 @@ func TestMadeDoesNotGoOverANewerEvent(t *testing.T) {
 	}
 }
 
+// An event keeps the lock from seeing its amount to noting it queued, which
+// Made and a settle's last look rely on.
+func TestOnSpoolHoldsItsLock(t *testing.T) {
+	t.Parallel()
+
+	kv := &overlapKV{KV: bridgekit.NewMemKV()}
+	b := newBridge(kv, &fakeMaterials{}, newClock())
+	ctx := context.Background()
+	_ = b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("s1")})
+
+	ran := false
+	kv.overlap = func() {
+		ran = true
+		if b.spoolMu.TryLock() {
+			b.spoolMu.Unlock()
+			t.Error("another amount for the spool could go in between")
+		}
+	}
+
+	if err := b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, time.Time{}); err != nil || !ran {
+		t.Fatalf("error %v, overlapped %v", err, ran)
+	}
+}
+
 // The same as a settle looks at the spool once more.
 func TestLastLookDoesNotGoOverANewerEvent(t *testing.T) {
 	t.Parallel()

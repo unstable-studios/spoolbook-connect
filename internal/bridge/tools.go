@@ -141,6 +141,9 @@ func (b *Bridge) printerName(ctx context.Context, deviceID string) string {
 		return ""
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+
 	name, err := b.Names.Name(ctx, deviceID)
 	if err != nil {
 		if _, seen := b.namesLogged.LoadOrStore(deviceID, true); !seen {
@@ -225,7 +228,7 @@ func (b *Bridge) Resync(ctx context.Context) error {
 
 	var errs []error
 	for device, tools := range seen {
-		now, err := b.Materials.Tools(ctx, device)
+		now, err := b.readTools(ctx, device)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("read the tools of %s: %w", device, err))
 			continue
