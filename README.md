@@ -302,7 +302,8 @@ Rolling back to 0.3.8 or an older 0.3.x drops nothing: it sends what is queued
 without the times, so Spoolbook dates each as it arrives. An update queued by
 0.3.8 or older has no time and goes without one after the upgrade. A later
 amount for the same spool from before that one arrived is sent with the time it
-arrived: with its own it would look older, and Spoolbook would leave it out.
+arrived. With its own it would look older: Spoolbook would leave it out, or take
+the earlier one's print off it again.
 
 ## Delivery
 

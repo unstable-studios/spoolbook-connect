@@ -24,6 +24,10 @@ type fakeSender struct {
 	unchanged bool
 	// dated is the time spoolbook says the spool's amount has
 	dated string
+	// counted are the prints it says the spool counts
+	counted []spoolbook.CountedPrint
+	// date is spoolbook's clock as it answers
+	date time.Time
 }
 
 func (s *fakeSender) Send(_ context.Context, spool spoolbook.Spool, u spoolbook.Update) (spoolbook.Result, error) {
@@ -37,7 +41,7 @@ func (s *fakeSender) Send(_ context.Context, spool spoolbook.Spool, u spoolbook.
 
 	if len(s.answers) == 0 {
 		res := spoolbook.Result{Changed: !s.unchanged}
-		res.Spool.RemainingAt = s.dated
+		res.Spool.RemainingAt, res.Spool.Prints, res.Date = s.dated, s.counted, s.date
 
 		return res, nil
 	}
@@ -467,6 +471,116 @@ func TestBusyStoreReplacesNothing(t *testing.T) {
 	}
 }
 
+// stuckKV refuses the next reads or deletes of a queued update.
+type stuckKV struct {
+	KV
+	gets, deletes int
+}
+
+func (k *stuckKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if k.gets > 0 && strings.HasPrefix(key, outboxPrefix) {
+		k.gets--
+		return nil, errors.New("busy")
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+func (k *stuckKV) Delete(ctx context.Context, key string) error {
+	if k.deletes > 0 && strings.HasPrefix(key, outboxPrefix) {
+		k.deletes--
+		return errors.New("busy")
+	}
+
+	return k.KV.Delete(ctx, key)
+}
+
+// An update went, or was refused for good, and the store doesn't let it be
+// removed. It isn't sent again: only the removal is tried again, with backoff,
+// and nothing waits for it.
+func TestDoneUpdateIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		stuck   stuckKV
+		answers []error
+	}{
+		"the read fails":             {stuckKV{gets: 1}, nil},
+		"the delete fails":           {stuckKV{deletes: 1}, nil},
+		"the read, of a refused one": {stuckKV{gets: 1}, []error{failed(422, 0), nil}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, mem, c := newOutbox()
+			kv := &stuckKV{KV: mem}
+			o := NewOutbox(kv, quiet, c.now)
+			ctx := context.Background()
+			s1, s2 := linkTo("s1"), linkTo("s2")
+			_ = o.Remaining(ctx, s1, 480, c.now(), 0)
+			_ = o.Remaining(ctx, s2, 300, c.now(), 0)
+
+			send := &fakeSender{answers: tc.answers, during: func() { kv.gets, kv.deletes = tc.stuck.gets, tc.stuck.deletes }}
+			wait, err := o.Flush(ctx, send)
+			if err != nil || wait != Backoff(1) || len(send.sent) != 2 {
+				t.Fatalf("again in %v, %v, sent %d", wait, err, len(send.sent))
+			}
+
+			// what comes later for the spool goes at once
+			c.advance(time.Second)
+			_ = o.Tool(ctx, s1, &spoolbook.Loaded{Printer: "p", At: spoolbook.Stamp(c.now())}, nil)
+			if wait, _ := o.Flush(ctx, send); wait != Backoff(1)-time.Second || len(send.sent) != 3 || send.sent[2].Loaded == nil {
+				t.Fatalf("again in %v, sent %+v", wait, send.sent)
+			}
+
+			// it fails once more
+			c.advance(wait)
+			kv.deletes = 1
+			if wait, _ := o.Flush(ctx, send); wait != Backoff(2) {
+				t.Errorf("again in %v after two tries", wait)
+			}
+
+			c.advance(Backoff(2))
+			wait, err = o.Flush(ctx, send)
+			left, _ := o.Pending(ctx)
+			if err != nil || wait != 0 || len(left) != 0 || len(send.sent) != 3 || len(o.removals) != 0 {
+				t.Errorf("again in %v, %v, pending %+v, sent %d, remembers %v", wait, err, left, len(send.sent), o.removals)
+			}
+		})
+	}
+}
+
+// A newer amount took the place of one that couldn't be removed: it is sent,
+// at once. What isn't queued any more isn't remembered.
+func TestDoneUpdateIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	_, mem, c := newOutbox()
+	kv := &stuckKV{KV: mem}
+	o := NewOutbox(kv, quiet, c.now)
+	ctx := context.Background()
+	at := c.now()
+	_ = o.Remaining(ctx, linkTo("s1"), 480, at, 0)
+	_ = o.Remaining(ctx, linkTo("s2"), 300, at, 0)
+
+	send := &fakeSender{during: func() { kv.deletes = 2 }}
+	_, _ = o.Flush(ctx, send)
+	if len(o.removals) != 2 {
+		t.Fatalf("remembers %v", o.removals)
+	}
+
+	c.advance(time.Second)
+	_ = o.Remaining(ctx, linkTo("s1"), 466, c.now(), 0)
+	_ = mem.Delete(ctx, remainingKey(linkTo("s2")))
+	wait, err := o.Flush(ctx, send)
+	wantSent(t, send, "s1 480 "+spoolbook.Stamp(at), "s2 300 "+spoolbook.Stamp(at), "s1 466 "+spoolbook.Stamp(c.now()))
+
+	left, _ := o.Pending(ctx)
+	if err != nil || wait != 0 || len(left) != 0 || len(o.removals) != 0 {
+		t.Errorf("again in %v, %v, pending %+v, remembers %v", wait, err, left, o.removals)
+	}
+}
+
 func TestResumeLiftsAPause(t *testing.T) {
 	t.Parallel()
 
@@ -816,7 +930,7 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 
 	// the one behind it goes later, after a restart
 	dated := c.now().Add(3 * time.Second)
-	send := &fakeSender{dated: spoolbook.Stamp(dated)}
+	send := &fakeSender{dated: spoolbook.Stamp(dated), date: dated}
 	wait, _ := o.Flush(ctx, send)
 	c.advance(wait)
 	o = NewOutbox(kv, quiet, c.now)
@@ -855,7 +969,7 @@ func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
 	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
 
 	at := "2026-11-19T10:00:01.000Z"
-	send := &fakeSender{dated: at, during: func() {
+	send := &fakeSender{dated: at, date: c.now().Add(time.Second), during: func() {
 		_ = o.Remaining(ctx, linkTo("s1"), 480, c.now(), 0)
 		c.advance(time.Second)
 	}}
@@ -864,23 +978,272 @@ func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
 	wantSent(t, send, "s1 500  print ", "s1 490 "+at, "s1 480 "+at)
 }
 
-// An answer without a time for the amount: the spool was weighed, and an
-// older amount must still lose to that.
-func TestUntimedAmountSpoolbookGaveNoTime(t *testing.T) {
+// A 20 g print goes without a time, then a 10 g one that ended at 9:30: its
+// amount goes as of when the first arrived, by whichever time the answer has,
+// or spoolbook takes the 20 g off again.
+func TestAmountAfterAPrintWithoutATime(t *testing.T) {
+	t.Parallel()
+
+	id, other := PrintID("p", "old", time.Time{}, "1"), PrintID("p", "other", time.Time{}, "0")
+	at := func(clock string) string { return "2026-11-19T" + clock + ".000Z" }
+
+	noTool := new(-1)
+	cases := []struct {
+		name   string
+		dated  string
+		prints []spoolbook.CountedPrint
+		again  bool
+		// tool is the print's, nil for tool 1 and noTool for none
+		tool *int
+		want string
+	}{
+		{name: "both", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("10:00:00")}}, want: at("10:00:00")},
+		{name: "the amount's is older", dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("10:00:00")}}, want: at("10:00:00")},
+		{name: "only the print's", prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("10:00:00")}}, want: at("10:00:00")},
+		{name: "counted before, its amount set again", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("09:45:00")}}, want: at("10:00:00")},
+		{name: "counted before, nothing changed", dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1, At: at("09:45:00")}}, want: at("09:45:00")},
+		{name: "among others", dated: at("08:00:00"), prints: []spoolbook.CountedPrint{
+			{Print: other, Tool: 1, At: at("09:50:00")},
+			{Print: id, Tool: 1, At: at("09:45:00")},
+			{Print: id, Tool: 1, Repeat: 2, At: at("09:51:00")},
+			{Print: id, At: at("09:52:00")},
+			{Print: other, Tool: 1, At: at("09:53:00")},
+		}, want: at("09:45:00")},
+		{name: "sent as printed again", again: true, prints: []spoolbook.CountedPrint{
+			{Print: id, Tool: 1, At: at("09:00:00")},
+			{Print: id, Tool: 1, Repeat: 2, At: at("10:00:00")},
+		}, want: at("10:00:00")},
+		{name: "not in the answer", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: other, Tool: 1, At: at("10:01:00")}}, want: at("10:00:00")},
+		{name: "a print that doesn't say when", dated: at("10:00:00"), prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}}, want: at("10:00:00")},
+		{name: "on tool 0", tool: new(0), dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, At: at("10:00:00")}}, want: at("10:00:00")},
+		{name: "on no tool", tool: noTool, dated: at("08:00:00"), prints: []spoolbook.CountedPrint{{Print: id, At: at("10:00:00")}}, want: at("10:00:00")},
+		{name: "neither", prints: []spoolbook.CountedPrint{{Print: id, Tool: 1}, {Print: other, Tool: 1, At: at("10:00:00")}}, want: at("09:30:00")},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			o, kv, c := newOutbox()
+			ctx := context.Background()
+			r, tool := 480.0, tc.tool
+			switch tool {
+			case nil:
+				tool = new(1)
+			case noTool:
+				tool = nil
+			}
+
+			_ = PutJSON(ctx, kv, printKey(id), Entry{
+				Key: printKey(id), Spool: linkTo("s1"),
+				Body: spoolbook.Update{Remaining: &r, Print: &spoolbook.Print{Print: id, Tool: tool, Grams: 20, Again: tc.again}},
+			})
+			ended := c.now().Add(-30 * time.Minute)
+			_ = o.Print(ctx, linkTo("s1"), 470, ended, spoolbook.Print{Print: PrintID("p", "next", time.Time{}, "1"), Grams: 10}, ended)
+
+			send := &fakeSender{dated: tc.dated, counted: tc.prints, date: c.now()}
+			_, _ = o.Flush(ctx, send)
+			wantSent(t, send, "s1 480  print ", "s1 470 "+tc.want+" print "+at("09:30:00"))
+		})
+	}
+}
+
+// A time ahead of spoolbook's clock, from a device whose own is wrong, is never
+// kept: every amount sent as of it would be refused until then. One that was
+// kept all the same goes with the first answer.
+func TestTimeAheadOfSpoolbooksClockIsNotKept(t *testing.T) {
+	t.Parallel()
+
+	now := newClock().now()
+	id := PrintID("p", "j", time.Time{}, "0")
+	ahead, arrival := now.Add(48*time.Hour), now.Add(700*time.Millisecond)
+	counted := []spoolbook.CountedPrint{{Print: id, At: spoolbook.Stamp(arrival)}}
+
+	cases := []struct {
+		name string
+		// kept is what an earlier answer left
+		kept    time.Time
+		answers []error
+		dated   time.Time
+		counted []spoolbook.CountedPrint
+		date    time.Time
+		// before is what an amount from a minute before goes as of
+		before time.Time
+	}{
+		{name: "the amount set, refused with the time kept", kept: ahead, answers: []error{failed(400, 0)}, dated: arrival, counted: counted, date: now, before: arrival},
+		{name: "only the print counted, refused with the time kept", kept: ahead, answers: []error{failed(400, 0)}, dated: ahead, counted: counted, date: now, before: arrival},
+		{name: "the network failed in between", kept: ahead, answers: []error{failed(400, 0), networkDown}, dated: ahead, counted: counted, date: now, before: arrival},
+		{name: "typed on a device with its clock ahead", answers: []error{failed(400, 0)}, dated: ahead, date: now, before: now.Add(-time.Minute)},
+		{name: "an answer without a date", kept: ahead, answers: []error{failed(400, 0)}, dated: arrival, counted: counted, before: now.Add(-time.Minute)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			o, kv, c := newOutbox()
+			ctx := context.Background()
+			if !tc.kept.IsZero() {
+				_ = PutJSON(ctx, kv, untimedKey(linkTo("s1")), tc.kept)
+			}
+
+			_ = o.Print(ctx, linkTo("s1"), 480, now, spoolbook.Print{Print: id, Grams: 20}, now)
+			send := &fakeSender{answers: tc.answers, dated: spoolbook.Stamp(tc.dated), counted: tc.counted, date: tc.date}
+			wait, _ := o.Flush(ctx, send)
+			c.advance(wait)
+			_, _ = o.Flush(ctx, send)
+			if left, _ := o.Pending(ctx); len(left) != 0 {
+				t.Fatalf("pending %+v", left)
+			}
+
+			c.advance(time.Hour)
+			send = &fakeSender{}
+			after := now.Add(time.Minute)
+			_ = o.Remaining(ctx, linkTo("s1"), 470, now.Add(-time.Minute), 0)
+			_, _ = o.Flush(ctx, send)
+			_ = o.Remaining(ctx, linkTo("s1"), 460, after, 0)
+			_, _ = o.Flush(ctx, send)
+			wantSent(t, send, "s1 470 "+spoolbook.Stamp(tc.before), "s1 460 "+spoolbook.Stamp(after))
+		})
+	}
+}
+
+// markKV refuses the reads of a spool's kept time that refuse picks, by their
+// number from 1, and every read while down.
+type markKV struct {
+	KV
+	refuse func(read int) bool
+	reads  int
+	down   bool
+}
+
+func (k *markKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if strings.HasPrefix(key, untimedPrefix) {
+		if k.reads++; k.refuse(k.reads) {
+			return nil, errors.New("busy")
+		}
+	}
+
+	if k.down {
+		return nil, errors.New("busy")
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+// The store doesn't give the time kept for the spool. Nothing goes, with a time
+// or without, until it does: the amount would go as of before that time.
+func TestAmountWaitsForTheTimeKept(t *testing.T) {
+	t.Parallel()
+
+	for _, timed := range []bool{true, false} {
+		// the whole store down with it, so the failure isn't kept either
+		for _, down := range []bool{false, true} {
+			t.Run(fmt.Sprintf("timed %v, down %v", timed, down), func(t *testing.T) {
+				t.Parallel()
+
+				_, mem, c := newOutbox()
+				ctx := context.Background()
+				kv := &markKV{KV: mem}
+				kv.refuse = func(n int) bool { kv.down = down && n == 1; return n == 1 }
+				o := NewOutbox(kv, quiet, c.now)
+				mark, s1 := c.now(), linkTo("s1")
+				_ = PutJSON(ctx, mem, untimedKey(s1), mark)
+				_ = o.Remaining(ctx, s1, 470, mark.Add(-30*time.Minute), 0)
+				want := "s1 470 " + spoolbook.Stamp(mark)
+				if !timed {
+					left, _ := o.Pending(ctx)
+					left[0].Body.At = ""
+					_ = PutJSON(ctx, mem, left[0].Key, left[0])
+					want = "s1 470 "
+				}
+
+				send := &fakeSender{date: mark}
+				wait, err := o.Flush(ctx, send)
+				if err != nil || wait != Backoff(1) || len(send.sent) != 0 {
+					t.Fatalf("again in %v, %v, sent %v", wait, err, sentAt(send))
+				}
+
+				kv.down = false
+				c.advance(wait)
+				_, _ = o.Flush(ctx, send)
+				wantSent(t, send, want)
+				if left, _ := o.Pending(ctx); len(left) != 0 {
+					t.Errorf("pending %+v", left)
+				}
+			})
+		}
+	}
+}
+
+// An amount went without a time, and the store stops giving the one kept
+// before. The answer's is older, and doesn't replace it.
+func TestTimeKeptIsReadBeforeTheSend(t *testing.T) {
+	t.Parallel()
+
+	_, mem, c := newOutbox()
+	ctx := context.Background()
+	kv := &markKV{KV: mem, refuse: func(n int) bool { return n > 1 }}
+	o := NewOutbox(kv, quiet, c.now)
+	mark, s1 := c.now(), linkTo("s1")
+	_ = PutJSON(ctx, mem, untimedKey(s1), mark)
+	_ = o.Remaining(ctx, s1, 470, mark, 0)
+
+	send := &fakeSender{answers: []error{failed(400, 0)}, date: mark, dated: spoolbook.Stamp(mark.Add(-time.Hour))}
+	_, _ = o.Flush(ctx, send)
+	wantSent(t, send, "s1 470 "+spoolbook.Stamp(mark), "s1 470 ")
+
+	var kept time.Time
+	if err := GetJSON(ctx, mem, untimedKey(s1), &kept); err != nil || !kept.Equal(mark) {
+		t.Errorf("kept %v, %v", kept, err)
+	}
+}
+
+// A kept time that doesn't parse never will: the amount goes with its own, and
+// the record is removed.
+func TestUnreadableTimeKeptIsNone(t *testing.T) {
 	t.Parallel()
 
 	o, kv, c := newOutbox()
 	ctx := context.Background()
-	r := 500.0
-	id := PrintID("p", "old", time.Time{}, "0")
-	_ = PutJSON(ctx, kv, printKey(id), Entry{
-		Key: printKey(id), Spool: linkTo("s1"), Body: spoolbook.Update{Remaining: &r, Print: &spoolbook.Print{Print: id}},
-	})
-	_ = o.Remaining(ctx, linkTo("s1"), 490, c.now(), 0)
+	at, s1 := c.now().Add(-time.Hour), linkTo("s1")
+	_ = kv.Put(ctx, untimedKey(s1), []byte(`"yesterday"`))
+	_ = o.Remaining(ctx, s1, 470, at, 0)
 
 	send := &fakeSender{}
+	wait, err := o.Flush(ctx, send)
+	if wait != 0 || err != nil {
+		t.Errorf("again in %v, %v", wait, err)
+	}
+
+	wantSent(t, send, "s1 470 "+spoolbook.Stamp(at))
+	if _, err := kv.Get(ctx, untimedKey(s1)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the record is still there: %v", err)
+	}
+}
+
+// An amount without a time that the spool has already: spoolbook sets nothing
+// and answers with the time from before the print that left it so. What is
+// kept from that print stands.
+func TestUntimedAmountTheSpoolHadKeepsTheLaterTime(t *testing.T) {
+	t.Parallel()
+
+	o, kv, c := newOutbox()
+	ctx := context.Background()
+	arrived := c.now()
+	_ = PutJSON(ctx, kv, untimedKey(linkTo("s1")), arrived)
+	r := 480.0
+	_ = PutJSON(ctx, kv, remainingKey(linkTo("s1")), Entry{
+		Key: remainingKey(linkTo("s1")), Spool: linkTo("s1"), Body: spoolbook.Update{Remaining: &r},
+	})
+	ended := c.now().Add(-30 * time.Minute)
+	// queued behind it, not in its place
+	send := &fakeSender{unchanged: true, date: c.now(), dated: spoolbook.Stamp(ended.Add(-time.Hour)), during: func() {
+		_ = o.Remaining(ctx, linkTo("s1"), 470, ended, 0)
+	}}
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500  print ", "s1 490 "+spoolbook.Stamp(c.now()))
+	_, _ = o.Flush(ctx, send)
+	wantSent(t, send, "s1 480 ", "s1 470 "+spoolbook.Stamp(arrived))
 }
 
 // A clock ahead of spoolbook's: the time goes, not the update.
@@ -895,7 +1258,7 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 
 	// refused, then the network fails: kept, without the time from then on
 	dated := spoolbook.Stamp(c.now().Add(time.Hour))
-	send := &fakeSender{answers: []error{failed(400, 0), networkDown}, dated: dated}
+	send := &fakeSender{answers: []error{failed(400, 0), networkDown}, dated: dated, date: c.now().Add(time.Hour)}
 	wait, _ := o.Flush(ctx, send)
 	if left, _ := o.Pending(ctx); len(left) != 2 || left[0].Body.At != "" || left[0].Body.Print == nil || left[0].Attempts != 1 {
 		t.Fatalf("pending %+v", left)

@@ -118,6 +118,9 @@ type Result struct {
 	Revision int `json:"revision"`
 	// Changed is false when spoolbook saved nothing.
 	Changed bool `json:"changed"`
+	// Date is spoolbook's clock as it answered, to the second (the Date
+	// header), zero for none.
+	Date time.Time `json:"-"`
 	// Spool is the spool as it is now. Its amount isn't the one sent where it
 	// was set, or a print counted, after Update.At.
 	Spool struct {
@@ -126,7 +129,21 @@ type Result struct {
 		// the update that set it had no time. Text, so that one in another
 		// form doesn't make the whole answer unreadable.
 		RemainingAt string `json:"remaining_at"`
+		// Prints are the prints the spool counts.
+		Prints []CountedPrint `json:"prints"`
 	} `json:"spool"`
+}
+
+// CountedPrint is a print as the spool holds it.
+type CountedPrint struct {
+	Print string `json:"print"`
+	Tool  int    `json:"tool"`
+	// Repeat is 2 for the second count of the same print (Print.Again), and
+	// so on; 0 for the first.
+	Repeat int `json:"repeat"`
+	// At is when it was counted, by spoolbook's clock where the update that
+	// counted it had no time. Empty for one that doesn't say.
+	At string `json:"at"`
 }
 
 // Class says what to do with a failed write.
@@ -321,6 +338,8 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return Result{}, &Error{Class: Retry, Status: res.StatusCode, Err: fmt.Errorf("unreadable answer: %w", err)}
 		}
+
+		out.Date, _ = http.ParseTime(res.Header.Get("Date"))
 
 		return out, nil
 	}
