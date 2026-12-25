@@ -751,7 +751,7 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 	c.advance(wait)
 	o = NewOutbox(kv, quiet, c.now)
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500 ", "s1 490 ", "s2 300 2026-11-19T10:00:00.000Z", "s1 490 ")
+	wantSent(t, send, "s1 500 ", "s2 300 2026-11-19T10:00:00.000Z", "s1 490 ")
 
 	// queued after it went, it has its own again
 	_ = o.Remaining(ctx, linkTo("s1"), 480, c.now(), 0)
