@@ -20,6 +20,9 @@ type JobsReader interface {
 type Devices struct{ Fleet JobsReader }
 
 func (d Devices) Jobs(ctx context.Context, deviceID string) (current, last *bridge.DeviceJob, err error) {
+	ctx, cancel := context.WithTimeout(ctx, bridge.CallTimeout)
+	defer cancel()
+
 	jobs, err := d.Fleet.Jobs(ctx, deviceapi.JobsParams{ID: deviceID})
 	if err != nil {
 		return nil, nil, err
@@ -41,6 +44,9 @@ func jobOf(j *deviceapi.Job) *bridge.DeviceJob {
 
 // Name is the printer's name in Connect.
 func (d Devices) Name(ctx context.Context, deviceID string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, bridge.CallTimeout)
+	defer cancel()
+
 	device, err := d.Fleet.Get(ctx, deviceapi.GetParams{ID: deviceID})
 	if err != nil {
 		return "", err

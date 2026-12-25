@@ -46,13 +46,23 @@ func settleKey(deviceID, jobID string) string { return settlePrefix + deviceID +
 // answer before the print is dropped.
 const GiveUpAfter = 24 * time.Hour
 
+// CallTimeout is how long a call to Connect or Materials may take. Whoever
+// makes it (internal/connect) ends it then: the event stream waits for it.
+const CallTimeout = 30 * time.Second
+
 // cacheFor is how long a read of a printer's tools or jobs is reused by
-// printing().
-const cacheFor = 5 * time.Second
+// printing(). A failed one is reused for failedFor: every tool of a print
+// reports, and each would wait again for an answer that doesn't come. That is
+// over a CallTimeout, as the other read may take one in between.
+const (
+	cacheFor  = 5 * time.Second
+	failedFor = CallTimeout + cacheFor
+)
 
 type cached[T any] struct {
 	at    time.Time
 	value T
+	err   error
 }
 
 type readCache struct {
@@ -61,91 +71,69 @@ type readCache struct {
 	jobs  map[string]cached[[2]*DeviceJob]
 }
 
+// cachedRead answers from held while that is fresh, else reads. A read ended
+// by the module stopping says nothing of the printer, and isn't kept.
+func cachedRead[T any](ctx context.Context, b *Bridge, held *map[string]cached[T], deviceID string, read func() (T, error)) (T, error) {
+	b.cache.mu.Lock()
+	c, ok := (*held)[deviceID]
+	b.cache.mu.Unlock()
+
+	keep := cacheFor
+	if c.err != nil {
+		keep = failedFor
+	}
+
+	if ok && b.Now().Sub(c.at) < keep {
+		return c.value, c.err
+	}
+
+	value, err := read()
+	if ctx.Err() != nil {
+		return value, err
+	}
+
+	b.cache.mu.Lock()
+	defer b.cache.mu.Unlock()
+
+	if *held == nil {
+		*held = map[string]cached[T]{}
+	}
+
+	(*held)[deviceID] = cached[T]{at: b.Now(), value: value, err: err}
+
+	return value, err
+}
+
 type settler struct {
 	mu       sync.Mutex
 	inflight map[string]bool
 	wake     chan struct{}
 }
 
-// callTimeout bounds one read of Connect or Materials. One that never answers
-// would otherwise stop the event stream, which waits for it, or for the lock
-// it is made under, and hold a settling print's spools back for good.
-const callTimeout = 30 * time.Second
-
-func (b *Bridge) readTools(ctx context.Context, deviceID string) ([]Tool, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-
-	return b.Materials.Tools(ctx, deviceID)
-}
-
-func (b *Bridge) readSpool(ctx context.Context, id int64) (MaterialsSpool, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-
-	return b.Materials.Spool(ctx, id)
-}
-
-func (b *Bridge) readJobs(ctx context.Context, deviceID string) (current, last *DeviceJob, err error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-
-	return b.Devices.Jobs(ctx, deviceID)
-}
-
 func (b *Bridge) cachedTools(ctx context.Context, deviceID string) ([]Tool, error) {
-	b.cache.mu.Lock()
-	if c, ok := b.cache.tools[deviceID]; ok && b.Now().Sub(c.at) < cacheFor {
-		b.cache.mu.Unlock()
-		return c.value, nil
-	}
-	b.cache.mu.Unlock()
-
-	tools, err := b.readTools(ctx, deviceID)
-	if err != nil {
-		return nil, err
-	}
-
-	b.cache.mu.Lock()
-	if b.cache.tools == nil {
-		b.cache.tools = map[string]cached[[]Tool]{}
-	}
-	b.cache.tools[deviceID] = cached[[]Tool]{at: b.Now(), value: tools}
-	b.cache.mu.Unlock()
-
-	return tools, nil
+	return cachedRead(ctx, b, &b.cache.tools, deviceID, func() ([]Tool, error) {
+		return b.Materials.Tools(ctx, deviceID)
+	})
 }
 
 func (b *Bridge) cachedJobs(ctx context.Context, deviceID string) (current, last *DeviceJob, err error) {
-	b.cache.mu.Lock()
-	if c, ok := b.cache.jobs[deviceID]; ok && b.Now().Sub(c.at) < cacheFor {
-		b.cache.mu.Unlock()
-		return c.value[0], c.value[1], nil
-	}
-	b.cache.mu.Unlock()
+	jobs, err := cachedRead(ctx, b, &b.cache.jobs, deviceID, func() ([2]*DeviceJob, error) {
+		current, last, err := b.Devices.Jobs(ctx, deviceID)
 
-	current, last, err = b.readJobs(ctx, deviceID)
-	if err != nil {
-		return nil, nil, err
-	}
+		return [2]*DeviceJob{current, last}, err
+	})
 
-	b.cache.mu.Lock()
-	if b.cache.jobs == nil {
-		b.cache.jobs = map[string]cached[[2]*DeviceJob]{}
-	}
-	b.cache.jobs[deviceID] = cached[[2]*DeviceJob]{at: b.Now(), value: [2]*DeviceJob{current, last}}
-	b.cache.mu.Unlock()
-
-	return current, last, nil
+	return jobs[0], jobs[1], err
 }
 
 // printing reports whether a spool belongs to a print still open: one whose
 // settle is being worked out, or one that started with it on a tool, that
 // Connect still has as the printer's current print, and whose tool still
-// holds it. Connect without an answer in callTimeout leaves it to the tools,
-// and Materials without one means yes: the amount is held back, and the
-// print's settle sends it. Only those reads are bounded, not the records
-// written on the way: a settle is kept whole or not at all.
+// holds it. With no answer from Connect the tools decide, and with none from
+// Materials it is: the amount is held back, and the print's settle sends it.
+// Both answer or fail in time (CallTimeout). The store has no limit
+// here, as Connect ends its calls after 10 s, and one cut short on this side
+// could still be made: a print's settle would be stored, and seem not to be.
 func (b *Bridge) printing(ctx context.Context, spoolID int64) bool {
 	settles, err := b.settles(ctx)
 	if err != nil {
@@ -538,7 +526,7 @@ func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) error {
 	before, ok := b.seen(spoolID)
 
-	spool, err := b.readSpool(ctx, spoolID)
+	spool, err := b.Materials.Spool(ctx, spoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		return nil
 	}
@@ -700,7 +688,7 @@ func (b *Bridge) settledTools(ctx context.Context, deviceID string, starts []Job
 	}
 
 	read := func() ([]Tool, string, error) {
-		tools, err := b.readTools(ctx, deviceID)
+		tools, err := b.Materials.Tools(ctx, deviceID)
 		if err != nil {
 			return nil, "", fmt.Errorf("read the tools of %s: %w", deviceID, err)
 		}

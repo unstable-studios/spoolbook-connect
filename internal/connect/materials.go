@@ -48,7 +48,13 @@ func (m Materials) As(principal string) Materials {
 	return Materials{Caller: m.Caller, Principal: principal}
 }
 
+// get makes one call: a page of a list, so a long walk has the time for each.
+// Connect ends a call to Materials after 10 s itself. The timeout is for one
+// Connect never answers.
 func (m Materials) get(ctx context.Context, path string, query url.Values, into any) error {
+	ctx, cancel := context.WithTimeout(ctx, bridge.CallTimeout)
+	defer cancel()
+
 	res, err := m.Caller.Call(ctx, routesapi.CallParams{
 		Module: MaterialsNamespace, Principal: m.Principal,
 		Method: http.MethodGet, Path: path, Query: query.Encode(),

@@ -345,7 +345,7 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 
 	b.forgetJobs(deviceID)
 
-	tools, err := b.readTools(ctx, deviceID)
+	tools, err := b.Materials.Tools(ctx, deviceID)
 	if err != nil {
 		return fmt.Errorf("read the tools of %s: %w", deviceID, err)
 	}
@@ -384,7 +384,7 @@ func (b *Bridge) used(ctx context.Context, start JobTool, now Tool) (remaining, 
 		return remaining, Grams(start.Remaining, now.Remaining), nil
 	}
 
-	spool, err := b.readSpool(ctx, start.SpoolID)
+	spool, err := b.Materials.Spool(ctx, start.SpoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		// gone from Materials: keep the amount it started with
 		return round(max(start.Remaining, 0)), 0, nil
