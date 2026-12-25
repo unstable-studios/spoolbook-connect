@@ -95,6 +95,8 @@ func (f *fakeMaterials) Merge(_ context.Context, id, into int64) error {
 // fakeSpoolbook makes spools at "<variant or opt>/<key id>", refusing keys
 // listed in refuse.
 type fakeSpoolbook struct {
+	// had is the keys whose spool an earlier create made
+	had map[string]bool
 	// behind refuses every time, as one ahead of spoolbook's clock
 	behind   bool
 	requests [][]spoolbook.CreateSpool
@@ -126,7 +128,7 @@ func (f *fakeSpoolbook) Create(_ context.Context, spools []spoolbook.CreateSpool
 		}
 
 		res.Spools = append(res.Spools, spoolbook.Created{
-			Key: c.Key, Created: true, Path: "made/" + strings.ReplaceAll(c.Key, "/", "-") + "/1",
+			Key: c.Key, Created: !f.had[c.Key], Path: "made/" + strings.ReplaceAll(c.Key, "/", "-") + "/1",
 		})
 	}
 
@@ -257,6 +259,24 @@ func TestFollowRewritesMovedLinks(t *testing.T) {
 
 	if l, _ := links.Get(ctx, 5); l.Spool.String() != "new/pla/9" {
 		t.Fatalf("link %s", l.Spool)
+	}
+}
+
+// Moved, it is the same spool: what was last queued stands, so a weight told
+// of again isn't sent over a weighing.
+func TestFollowKeepsWhatWasQueued(t *testing.T) {
+	r, links := runner(&fakeMaterials{})
+	ctx := context.Background()
+	old := spoolbook.Spool{Brand: "old", Filament: "pla", Spool: "1"}
+	left := 690.0
+	_ = links.Put(ctx, bridgekit.Link{OutsideSpool: 5, Spool: old, Remaining: &left})
+
+	if err := r.Follow(ctx, []spoolbook.Move{{From: "old/pla/1", To: "new/pla/9"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if l, _ := links.Get(ctx, 5); l.Spool.String() != "new/pla/9" || l.Remaining == nil || *l.Remaining != 690 {
+		t.Fatalf("link %+v", l)
 	}
 }
 
@@ -733,5 +753,54 @@ func TestPrintEndingBeforeTheCreateStillCounts(t *testing.T) {
 		if err != nil || len(e) != 1 || *e[0].Body.Remaining != 690 || e[0].Body.At != spoolbook.Stamp(ended) {
 			t.Fatalf("late %v: queued %+v, %v", late, e, err)
 		}
+	}
+}
+
+// madeFrom makes the twin of spool 1, at 800 g, after Materials told of what
+// told says a minute before the stock read.
+func madeFrom(t *testing.T, told float64, had bool) (b *bridge.Bridge, toldAt time.Time) {
+	t.Helper()
+
+	ctx := context.Background()
+	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	b = bridge.New(bridgekit.NewMemKV(), &bridgeMaterials{}, slog.New(slog.DiscardHandler), clock)
+	toldAt = now
+	_ = b.OnSpool(ctx, bridge.SpoolEvent{SpoolID: 1, Remaining: told}, toldAt)
+	now = now.Add(time.Minute)
+
+	r := &Runner{KV: b.KV, Links: b.Links, Materials: &fakeMaterials{
+		stock: []MSpool{{Spool: match.Spool{ID: 1, UUID: "u-1", Remaining: 800.04}}},
+	}, Made: b.Made, Now: clock}
+	r.Use(&fakeSpoolbook{had: map[string]bool{CreateKey("u-1"): had}})
+
+	if err := r.Do(ctx, addAction(1), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	return b, toldAt
+}
+
+// Spoolbook had the spool from a create whose answer was lost, with the amount
+// of then: the last one told of goes, as of when it was told, not of the read.
+func TestSpoolFromALostCreateGetsTheLastAmount(t *testing.T) {
+	b, toldAt := madeFrom(t, 800, true)
+
+	e, err := b.Outbox.Pending(context.Background())
+	if err != nil || len(e) != 1 || *e[0].Body.Remaining != 800 || e[0].Body.At != spoolbook.Stamp(toldAt) {
+		t.Fatalf("queued %+v, %v", e, err)
+	}
+}
+
+// Made with an amount, a spool has it: told again, it isn't sent.
+func TestAmountASpoolWasMadeWithIsNotSentAgain(t *testing.T) {
+	b, toldAt := madeFrom(t, 800, false)
+
+	if err := b.OnSpool(context.Background(), bridge.SpoolEvent{SpoolID: 1, Remaining: 800.04}, toldAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e, err := b.Outbox.Pending(context.Background()); err != nil || len(e) != 0 {
+		t.Fatalf("queued %+v, %v", e, err)
 	}
 }

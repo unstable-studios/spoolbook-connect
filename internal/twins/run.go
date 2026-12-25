@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,10 +113,10 @@ type Runner struct {
 	Finish func(ctx context.Context, spool spoolbook.Spool) error
 	// Relinked runs after a link is made, as the link routes do.
 	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
-	// Made runs after a spoolbook twin is made and linked, with the amount it
-	// was made with and when that was so: the amount may have moved before
-	// the link was there to send it. Optional.
-	Made func(ctx context.Context, materialsSpool int64, remaining float64, at time.Time) error
+	// Made runs after a spoolbook twin is made and linked, with when the
+	// amount it was made with was so, zero for one an earlier run made: the
+	// amount may have moved before the link was there to send it. Optional.
+	Made func(ctx context.Context, materialsSpool int64, at time.Time) error
 	// GTIN answers a catalogue package's GTIN, read through Materials'
 	// catalogue; nil skips that rung.
 	GTIN func(ctx context.Context, material, pkg string) string
@@ -240,6 +241,11 @@ func parsePath(path string) (spoolbook.Spool, error) {
 }
 
 func (r *Runner) link(ctx context.Context, id int64, path string) error {
+	return r.linkWith(ctx, id, path, nil)
+}
+
+// linkWith links a spool to one that has remaining already, nil for not known.
+func (r *Runner) linkWith(ctx context.Context, id int64, path string, remaining *float64) error {
 	s, err := parsePath(path)
 	if err != nil {
 		return err
@@ -250,7 +256,7 @@ func (r *Runner) link(ctx context.Context, id int64, path string) error {
 		before = &l
 	}
 
-	if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: id, Spool: s}); err != nil {
+	if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: id, Spool: s, Remaining: remaining}); err != nil {
 		return fmt.Errorf("link %d to %s: %w", id, path, err)
 	}
 
@@ -431,8 +437,7 @@ func (r *Runner) Follow(ctx context.Context, moved []spoolbook.Move) error {
 			continue
 		}
 
-		l.Spool = s
-		if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: l.OutsideSpool, Spool: s}); err != nil {
+		if err := r.Links.Move(ctx, l.OutsideSpool, l.Spool, s); err != nil {
 			return err
 		}
 	}
@@ -751,7 +756,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 		case c.Error != nil:
 			fail(a, c.Error.Title)
 		default:
-			if err := r.linkMade(ctx, byID[a.Materials], c.Path); err != nil {
+			if err := r.linkMade(ctx, byID[a.Materials], c); err != nil {
 				fail(a, err.Error())
 			} else {
 				rep.Done++
@@ -817,14 +822,26 @@ func (r *Runner) create(ctx context.Context, sb Spoolbook, spools []spoolbook.Cr
 	return res, nil
 }
 
-// linkMade links a spool to the twin just made for it.
-func (r *Runner) linkMade(ctx context.Context, m MSpool, path string) error {
-	if err := r.link(ctx, m.ID, path); err != nil {
+// linkMade links a spool to the twin made for it. One not created now is from
+// a run whose answer was lost, with the amount of then.
+func (r *Runner) linkMade(ctx context.Context, m MSpool, made spoolbook.Created) error {
+	var (
+		sent *float64
+		at   time.Time
+	)
+
+	if made.Created {
+		// to a tenth of a gram, as the bridge compares it
+		left := math.Round(max(m.Remaining, 0)*10) / 10
+		sent, at = &left, m.Read
+	}
+
+	if err := r.linkWith(ctx, m.ID, made.Path, sent); err != nil {
 		return err
 	}
 
 	if r.Made != nil {
-		if err := r.Made(ctx, m.ID, m.Remaining, m.Read); err != nil {
+		if err := r.Made(ctx, m.ID, at); err != nil {
 			r.log().Warn("could not queue what a new twin's spool has left now", "spool", m.ID, "error", err)
 		}
 	}
@@ -1058,7 +1075,7 @@ func (r *Runner) Create(ctx context.Context, lib spoolbook.Library, id int64) (s
 			return "", &CreateError{Reason: made.Error.Title}
 		}
 
-		if err := r.linkMade(ctx, m, made.Path); err != nil {
+		if err := r.linkMade(ctx, m, made); err != nil {
 			return made.Path, &LinkError{Path: made.Path, Err: err}
 		}
 

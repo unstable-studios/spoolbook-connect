@@ -152,6 +152,10 @@ type Bridge struct {
 	settler  settler
 	settleMu sync.Mutex
 
+	// spoolMu is held from seeing an amount to noting it queued: an event, a
+	// settle's last look and Made would else queue an older one last.
+	spoolMu sync.Mutex
+
 	seenMu sync.Mutex
 	seenAt map[int64]seenWeight
 }
@@ -232,9 +236,19 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 		at = b.Now()
 	}
 
-	b.see(ev.SpoolID, round(max(ev.Remaining, 0)), at)
+	b.spoolMu.Lock()
+	defer b.spoolMu.Unlock()
 
-	link, err := b.Links.Get(ctx, ev.SpoolID)
+	remaining := round(max(ev.Remaining, 0))
+	b.see(ev.SpoolID, remaining, at)
+
+	return b.queue(ctx, ev.SpoolID, remaining, at)
+}
+
+// queue sends a linked spool's amount, as of at, unless it was the last one
+// queued or the spool is printing. Call it with spoolMu held.
+func (b *Bridge) queue(ctx context.Context, spoolID int64, remaining float64, at time.Time) error {
+	link, err := b.Links.Get(ctx, spoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		if b.NewSpool != nil {
 			b.NewSpool()
@@ -247,12 +261,11 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 		return err
 	}
 
-	remaining := round(max(ev.Remaining, 0))
 	if link.Remaining != nil && *link.Remaining == remaining {
 		return nil
 	}
 
-	if b.printing(ctx, ev.SpoolID) {
+	if b.printing(ctx, spoolID) {
 		return nil
 	}
 
@@ -265,16 +278,19 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error
 	return b.Links.Noted(ctx, link.OutsideSpool, link.Spool, remaining)
 }
 
-// Made runs once a spoolbook spool was made for a Materials spool and linked,
-// with the amount it was made with, as of at. What Materials told of since had
-// no link to go to: it goes now.
-func (b *Bridge) Made(ctx context.Context, spoolID int64, remaining float64, at time.Time) error {
+// Made runs once a Materials spool was linked to the spoolbook spool made for
+// it, with an amount as of at, zero for not known. What Materials told of since
+// had no link to go to: it goes now.
+func (b *Bridge) Made(ctx context.Context, spoolID int64, at time.Time) error {
+	b.spoolMu.Lock()
+	defer b.spoolMu.Unlock()
+
 	told, ok := b.seen(spoolID)
-	if !ok || told.remaining == round(max(remaining, 0)) || !told.changed.After(at) {
+	if !ok || !told.changed.After(at) {
 		return nil
 	}
 
-	return b.OnSpool(ctx, SpoolEvent{SpoolID: spoolID, Remaining: told.remaining}, told.changed)
+	return b.queue(ctx, spoolID, told.remaining, told.changed)
 }
 
 // jobs returns the prints in progress, removing any kept past JobExpiry.

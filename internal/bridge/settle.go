@@ -500,32 +500,49 @@ func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 			continue
 		}
 
-		told, ok := b.seen(t.SpoolID)
-
-		spool, err := b.Materials.Spool(ctx, t.SpoolID)
-		if errors.Is(err, bridgekit.ErrNotFound) {
-			continue
-		}
-
-		if err != nil {
-			b.Log.Warn("could not read a spool after its print", "spool", t.SpoolID, "error", err)
-
-			if at.IsZero() || !ok {
-				continue
-			}
-
-			spool = MaterialsSpool{ID: t.SpoolID, Remaining: told.remaining}
-		}
-
-		when := at
-		if ok && told.remaining == round(max(spool.Remaining, 0)) {
-			when = told.changed
-		}
-
-		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}, when); err != nil {
+		if err := b.recheckSpool(ctx, t.SpoolID, at); err != nil {
 			b.Log.Warn("could not queue a spool's amount after its print", "spool", t.SpoolID, "error", err)
 		}
 	}
+}
+
+func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) error {
+	before, ok := b.seen(spoolID)
+
+	spool, err := b.Materials.Spool(ctx, spoolID)
+	if errors.Is(err, bridgekit.ErrNotFound) {
+		return nil
+	}
+
+	remaining := round(max(spool.Remaining, 0))
+	if err != nil {
+		b.Log.Warn("could not read a spool after its print", "spool", spoolID, "error", err)
+
+		if at.IsZero() || !ok {
+			return nil
+		}
+
+		remaining = before.remaining
+	}
+
+	b.spoolMu.Lock()
+	defer b.spoolMu.Unlock()
+
+	// an event since then may be newer than this read, and went itself
+	told, ok := b.seen(spoolID)
+	if told != before {
+		return nil
+	}
+
+	if ok && told.remaining == remaining {
+		at = told.changed
+	}
+
+	if at.IsZero() {
+		at = b.Now()
+	}
+
+	return b.queue(ctx, spoolID, remaining, at)
 }
 
 // linkedTools are the print's tools whose spools are linked.

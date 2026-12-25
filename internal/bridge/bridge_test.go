@@ -37,6 +37,8 @@ type fakeMaterials struct {
 	// fail fails the next calls to Tools, failSpool every one to Spool
 	fail      int
 	failSpool bool
+	// onSpool runs once, at the next call to Spool
+	onSpool func()
 	// onTools runs once, at the next call to Tools
 	onTools func()
 }
@@ -64,6 +66,11 @@ func (m *fakeMaterials) Tools(_ context.Context, device string) ([]Tool, error) 
 }
 
 func (m *fakeMaterials) Spool(_ context.Context, n int64) (MaterialsSpool, error) {
+	if m.onSpool != nil {
+		m.onSpool()
+		m.onSpool = nil
+	}
+
 	if m.failSpool {
 		return MaterialsSpool{}, errors.New("materials down")
 	}
@@ -754,6 +761,93 @@ func TestFailedLastLookSendsNothingOlder(t *testing.T) {
 
 	if e := pending(t, b); len(e) != 1 || *e[0].Body.Remaining != 780 {
 		t.Fatalf("queued %+v", e)
+	}
+}
+
+// overlapKV runs overlap once, as a link is read.
+type overlapKV struct {
+	bridgekit.KV
+	overlap func()
+}
+
+func (k *overlapKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if run := k.overlap; run != nil && strings.HasPrefix(key, "link/") {
+		k.overlap = nil
+		run()
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+// An event comes in while Made queues what was told before the link: the
+// event's newer amount is what stays queued and noted. Made is no new report.
+func TestMadeDoesNotGoOverANewerEvent(t *testing.T) {
+	t.Parallel()
+
+	c := newClock()
+	kv := &overlapKV{KV: bridgekit.NewMemKV()}
+	b := newBridge(kv, &fakeMaterials{}, c)
+	ctx := context.Background()
+	read := c.now()
+	c.advance(time.Minute)
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, c.now())
+	_ = b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("s1")})
+	before, _ := b.seen(1)
+	c.advance(time.Minute)
+	newer := c.now()
+
+	var event sync.WaitGroup
+	kv.overlap = func() {
+		if told, _ := b.seen(1); told != before {
+			t.Errorf("Made told of the spool: %+v, was %+v", told, before)
+		}
+
+		send := func() { _ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 685}, newer) }
+		if b.spoolMu.TryLock() {
+			// nothing keeps it out: it goes in between
+			b.spoolMu.Unlock()
+			send()
+
+			return
+		}
+
+		event.Go(send)
+	}
+
+	if err := b.Made(ctx, 1, read); err != nil {
+		t.Fatal(err)
+	}
+	event.Wait()
+
+	e := pending(t, b)
+	link, _ := b.Links.Get(ctx, 1)
+	if len(e) != 1 || *e[0].Body.Remaining != 685 || e[0].Body.At != spoolbook.Stamp(newer) || *link.Remaining != 685 {
+		t.Fatalf("queued %+v, noted %v", e, *link.Remaining)
+	}
+}
+
+// The same as a settle looks at the spool once more.
+func TestLastLookDoesNotGoOverANewerEvent(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 690}
+
+	var newer time.Time
+	m.onSpool = func() {
+		newer = c.now()
+		_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 685}, newer)
+		c.advance(time.Second)
+	}
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: Cancelled, Ended: c.now()})
+
+	e := pending(t, b)
+	link, _ := b.Links.Get(ctx, 1)
+	if len(e) != 1 || *e[0].Body.Remaining != 685 || e[0].Body.At != spoolbook.Stamp(newer) || *link.Remaining != 685 {
+		t.Fatalf("queued %+v, noted %v", e, *link.Remaining)
 	}
 }
 
