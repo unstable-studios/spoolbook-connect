@@ -255,7 +255,7 @@ func (r *Runner) linkWith(ctx context.Context, id int64, path string, remaining 
 	switch l, err := r.Links.Get(ctx, id); {
 	case err == nil:
 		before = &l
-	case !errors.Is(err, bridgekit.ErrNotFound) && !errors.Is(err, bridgekit.ErrUnreadable):
+	case !errors.Is(err, bridgekit.ErrNotFound):
 		return fmt.Errorf("link %d to %s: %w", id, path, err)
 	}
 

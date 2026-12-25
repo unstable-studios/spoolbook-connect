@@ -46,8 +46,10 @@ func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	var link Link
 	err := GetJSON(ctx, l.kv, linkKey(id), &link)
 	// a link without a usable spool (an older release's rewrite of a converted
-	// link) is no link: it is replaced when the spool is linked again
-	if err == nil && (link.OutsideSpool <= 0 || link.Spool.Validate() != nil) {
+	// link) is no link: it is replaced when the spool is linked again. So is
+	// one that doesn't parse, which would else fail every event of the spool
+	// and hold up the other spools of its prints. List still reports that one.
+	if errors.Is(err, ErrUnreadable) || err == nil && (link.OutsideSpool <= 0 || link.Spool.Validate() != nil) {
 		return Link{}, ErrNotFound
 	}
 

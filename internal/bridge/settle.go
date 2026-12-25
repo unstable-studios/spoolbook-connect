@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -257,6 +258,10 @@ func (b *Bridge) forget(ctx context.Context, job Job) error {
 	b.settleMu.Lock()
 	defer b.settleMu.Unlock()
 
+	if err := b.noteEnded(ctx, job); err != nil {
+		return err
+	}
+
 	key := settleKey(job.DeviceID, job.JobID)
 
 	_, err := b.KV.Get(ctx, key)
@@ -370,12 +375,22 @@ func (b *Bridge) OnJobSettled(ctx context.Context, deviceID string, ev JobSettle
 	var job Job
 	if err := bridgekit.GetJSON(ctx, b.KV, key, &job); err != nil {
 		if errors.Is(err, bridgekit.ErrNotFound) {
+			ended, err := b.ended(ctx, deviceID)
+			if err != nil || slices.ContainsFunc(ended, func(e endedJob) bool { return e.JobID == ev.JobID }) {
+				// a replay after a restart
+				return err
+			}
+
 			b.Log.Info("a print settled that started before this module watched; not recorded",
 				"printer", deviceID, "job", ev.JobID)
 
 			return nil
 		}
 
+		return err
+	}
+
+	if err := b.noteEnded(ctx, job); err != nil {
 		return err
 	}
 
@@ -394,6 +409,13 @@ func (b *Bridge) OnJobSettled(ctx context.Context, deviceID string, ev JobSettle
 	}
 
 	s := Settle{Job: job, Outcome: ev.Outcome, File: file, Ended: ended, Queued: b.Now()}
+	if job.Started.After(ended) {
+		b.Log.Warn("a print's start was handled after its end, so its grams aren't known; not recorded",
+			"printer", deviceID, "job", ev.JobID, "file", file, "late", job.Started.Sub(ended).String())
+
+		s.Recorded, s.AsOf = true, ended
+	}
+
 	if err := bridgekit.PutJSON(ctx, b.KV, settleKey(deviceID, ev.JobID), s); err != nil {
 		return err
 	}

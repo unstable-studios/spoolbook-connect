@@ -353,6 +353,15 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 		return err
 	}
 
+	open, err := b.jobs(ctx)
+	if err != nil {
+		return err
+	}
+
+	if over, err := b.over(ctx, deviceID, ev, open); err != nil || over {
+		return err
+	}
+
 	b.forgetJobs(deviceID)
 
 	tools, err := b.Materials.Tools(ctx, deviceID)
@@ -360,12 +369,7 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 		return fmt.Errorf("read the tools of %s: %w", deviceID, err)
 	}
 
-	older, err := b.jobs(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, o := range older {
+	for _, o := range open {
 		if o.DeviceID != deviceID {
 			continue
 		}
