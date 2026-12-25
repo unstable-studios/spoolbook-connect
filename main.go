@@ -321,8 +321,7 @@ func begin(ctx context.Context, kv bridgekit.KV, log *slog.Logger, links *bridge
 type subscribe func(ctx context.Context, params busapi.SubscribeParams, onWindow func(busapi.Window) error) error
 
 // follow reads the event stream from where it last stopped, and opens it
-// again when it ends. The wait before that grows until a window goes through:
-// one that fails is read again, which is no progress.
+// again when it ends.
 func follow(ctx context.Context, subscribe subscribe, d *connect.Dispatcher, log *slog.Logger) {
 	wait := time.Second
 
@@ -332,12 +331,9 @@ func follow(ctx context.Context, subscribe subscribe, d *connect.Dispatcher, log
 		if err == nil {
 			params := busapi.SubscribeParams{Types: connect.Types, Resume: cursor}
 			err = subscribe(ctx, params, func(w busapi.Window) error {
-				err := d.Window(ctx, w)
-				if err == nil {
-					wait = time.Second
-				}
+				wait = time.Second
 
-				return err
+				return d.Window(ctx, w)
 			})
 		}
 

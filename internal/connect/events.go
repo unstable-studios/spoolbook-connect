@@ -3,8 +3,6 @@ package connect
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
+	"github.com/prusa3d/prusa-connect/sdk/stateapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
 	"github.com/unstable-studios/spoolbook-connect/pkg/bridgekit"
@@ -35,19 +34,29 @@ const cursorKey = "cursor"
 
 // An event that fails is tried again until RetryFor after it happened, but for
 // RetryAtLeast in any case, as after a restart it can be old already. Then it
-// is skipped. Everything behind it waits: other printers' starts, whose
-// weights are read late then, and so short. What waits comes from Connect,
-// which replays only the last 32 events, or 32 KB, of each printer and of
-// Materials (internal/transport/stream/hub.go, v0.1.0-beta.3): a much longer
-// wait would lose prints of its own. A Materials that crashed is back well
-// before that, as Connect starts it again after 1 s, doubled each time.
+// is skipped. A Materials that crashed is back well before that: Connect starts
+// it again after 1 s, doubled each time.
 //
-// One that was answered, with a no, is tried for RefusedFor only: that isn't
-// about to change.
+// The subscription stays open meanwhile. Connect sets no time for reading a
+// window and queues what comes behind it, up to 1 MB of the types in Types
+// (internal/transport/stream/hub.go, defaultEventBytes, v0.1.0-beta.3), which
+// is over a thousand events. Past that it drops the whole queue and says so
+// (Window.Resync). Subscribing again would lose far more: Connect replays
+// nothing of a printer that had over 32 lasting events or 32 KB since the
+// cursor, of any type, nor of one the cursor doesn't name.
+//
+// What waits is late, though, and a start's weights are read as it is handled:
+// so much filament is missing from its print.
 const (
 	RetryFor     = 10 * time.Minute
 	RetryAtLeast = 2 * time.Minute
-	RefusedFor   = 30 * time.Second
+	// RefusedFor is for an event answered with a no, which isn't about to
+	// change.
+	RefusedFor = 30 * time.Second
+	// RetryBriefly is for one that fails while an outage lasts that another
+	// was given up on in, so 8 starts in one hold the stream for RetryFor and
+	// 7 times this. And for a full store, which only the outbox can empty.
+	RetryBriefly = 5 * time.Second
 )
 
 // Dispatcher hands each window's events to the bridge and keeps the cursor,
@@ -57,20 +66,28 @@ type Dispatcher struct {
 	KV      bridgekit.KV
 	Log     *slog.Logger
 
-	// failing is when each event now failing first did
-	failing map[string]time.Time
+	// down is the types of the events given up on since one of them last
+	// worked, and downAt when the latest was.
+	down   map[string]bool
+	downAt time.Time
 }
 
-// giveUpAt is when an event that failed with err is skipped.
-func (d *Dispatcher) giveUpAt(key string, happened time.Time, err error) time.Time {
-	first, ok := d.failing[key]
-	if !ok {
-		first = time.Now()
-		d.failing[key] = first
-	}
+// broken says err is of one record, and the same the next time: it doesn't
+// parse, or the store won't take it as it is.
+func broken(err error) bool {
+	return errors.Is(err, bridgekit.ErrUnreadable) || errors.Is(err, stateapi.ErrKey) || errors.Is(err, stateapi.ErrValueTooLarge)
+}
 
-	if errors.Is(err, errRefused) {
-		return first.Add(RefusedFor)
+// giveUpAt is when an event that failed with err is skipped. first is when it
+// first failed, and refused when it was first answered with a no.
+func (d *Dispatcher) giveUpAt(first, refused, happened time.Time, err error) time.Time {
+	switch {
+	case broken(err):
+		return first
+	case len(d.down) > 0, errors.Is(err, stateapi.ErrNamespaceFull):
+		return first.Add(RetryBriefly)
+	case errors.Is(err, errRefused):
+		return refused.Add(RefusedFor)
 	}
 
 	least := first.Add(RetryAtLeast)
@@ -85,10 +102,79 @@ func (d *Dispatcher) giveUpAt(key string, happened time.Time, err error) time.Ti
 	return least
 }
 
-// skipped is what the log says of an event given up on, with its print, if it
-// is of one: that print isn't recorded.
-func skipped(env event.Envelope) []any {
-	about := []any{"type", env.Type, "id", env.ID, "of", env.Subject}
+// deliver hands one event on, again and again until it works or is given up
+// on. Its error is ctx ending: the event is read again after the restart.
+func (d *Dispatcher) deliver(ctx context.Context, env event.Envelope) error {
+	first := time.Now()
+
+	var refused time.Time
+	for wait := time.Second; ; wait = min(2*wait, time.Minute) {
+		err := d.handle(ctx, env)
+		if err == nil {
+			d.worked(env)
+			return nil
+		}
+
+		// the module stopping says nothing of the event
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s %s: %w", env.Type, env.ID, err)
+		}
+
+		now := time.Now()
+		if refused.IsZero() && errors.Is(err, errRefused) {
+			refused = now
+		}
+
+		left := d.giveUpAt(first, refused, env.Time, err).Sub(now)
+		if left <= 0 {
+			d.Log.Error("an event kept failing; skipped", append(about(env), "error", err)...)
+			d.gaveUp(env, err)
+
+			return nil
+		}
+
+		if wait == time.Second {
+			d.Log.Warn("an event failed; trying again, and later ones wait",
+				append(about(env), "for up to", left.Round(time.Second).String(), "error", err)...)
+		}
+
+		select {
+		case <-time.After(min(wait, left)):
+		case <-ctx.Done():
+			return fmt.Errorf("%s %s: %w", env.Type, env.ID, ctx.Err())
+		}
+	}
+}
+
+// gaveUp notes the outage an event was given up on in. A broken record or a
+// full store is none: that is over with the event, or has its own short wait.
+func (d *Dispatcher) gaveUp(env event.Envelope, err error) {
+	if broken(err) || errors.Is(err, stateapi.ErrNamespaceFull) {
+		return
+	}
+
+	if d.down == nil {
+		d.down = map[string]bool{}
+	}
+
+	d.down[env.Type] = true
+	d.downAt = time.Now()
+}
+
+// worked ends an outage once an event works that needs what was down: one of a
+// type that was given up on, or one Materials sent since. Another says nothing:
+// a settle only needs the store.
+func (d *Dispatcher) worked(env event.Envelope) {
+	materials := env.Type == TypeMaterialsSpool || env.Type == TypeMaterialsTool
+	if d.down[env.Type] || materials && env.Time.After(d.downAt) {
+		d.down = nil
+	}
+}
+
+// about is what the log says of an event, with its print, if it is of one: a
+// print whose start or settle is skipped isn't recorded.
+func about(env event.Envelope) []any {
+	out := []any{"type", env.Type, "id", env.ID, "of", env.Subject}
 
 	var job struct {
 		ID   string `json:"job_id"`
@@ -96,10 +182,10 @@ func skipped(env event.Envelope) []any {
 		Path string `json:"path"`
 	}
 	if json.Unmarshal(env.Data, &job) == nil && job.ID != "" {
-		about = append(about, "job", job.ID, "print", cmp.Or(job.Name, job.Path))
+		out = append(out, "job", job.ID, "print", cmp.Or(job.Name, job.Path))
 	}
 
-	return about
+	return out
 }
 
 // Cursor is where the last subscription stopped, empty for none. An error
@@ -114,14 +200,9 @@ func (d *Dispatcher) Cursor(ctx context.Context) (string, error) {
 	return string(raw), err
 }
 
-// Window handles one window. An error ends the subscription without moving
-// the cursor, so the window is read again; an event that keeps failing is
-// skipped in the end (RetryFor).
+// Window handles one window. A failing event is tried again in here (deliver).
+// Its error is ctx ending, and leaves the cursor, so the window is read again.
 func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
-	if d.failing == nil {
-		d.failing = map[string]time.Time{}
-	}
-
 	if w.Resync {
 		d.Log.Warn("the event stream lost its place; prints in that gap aren't recorded")
 	}
@@ -133,23 +214,9 @@ func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
 			continue
 		}
 
-		// an event without an id is told apart by its bytes
-		key := env.Source + "\x00" + env.ID
-		if env.ID == "" {
-			sum := sha256.Sum256(raw)
-			key = hex.EncodeToString(sum[:])
+		if err := d.deliver(ctx, env); err != nil {
+			return err
 		}
-
-		if err := d.handle(ctx, env); err != nil {
-			// the module stopping says nothing of the event
-			if ctx.Err() != nil || time.Now().Before(d.giveUpAt(key, env.Time, err)) {
-				return fmt.Errorf("%s %s: %w", env.Type, env.ID, err)
-			}
-
-			d.Log.Error("an event kept failing; skipped", append(skipped(env), "error", err)...)
-		}
-
-		delete(d.failing, key)
 	}
 
 	// after the window's events, which are older: the tools are read again,
@@ -222,6 +289,11 @@ func (d *Dispatcher) handle(ctx context.Context, env event.Envelope) error {
 		var ev bridge.JobStarted
 		if err := json.Unmarshal(env.Data, &ev); err != nil {
 			d.Log.Warn("unreadable job.started; skipped", "error", err)
+			return nil
+		}
+
+		if ev.JobID == "" {
+			d.Log.Warn("job.started without a job; skipped", "id", env.ID)
 			return nil
 		}
 

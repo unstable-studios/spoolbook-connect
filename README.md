@@ -86,15 +86,6 @@ Once a print is settled, each linked spool is read once more, and an amount
 left that was held back while it settled goes out. If Materials doesn't answer
 that read, it is tried again for up to 24 hours, also after a restart.
 
-A print's start needs Materials too, for the weights it starts with. While
-Materials doesn't answer, the start is tried again for 10 minutes after the
-print started, and for at least 2 minutes. If Materials or Connect refuses
-the read, that is 30 seconds. Then the print is skipped, and the log names
-the printer and the print: its grams aren't recorded, only the spool's
-amount left. Later events wait behind it, so a print that starts meanwhile
-can be some grams short. It isn't longer because Connect keeps only each
-printer's last 32 events (or 32 KB) for the module to catch up on.
-
 A settle stuck in that backoff reads the weights only once Materials
 answers. If the printer has started another print by then, the grams can
 include some of that print's filament. The amount left is still Materials' own.
@@ -103,6 +94,23 @@ settled, or a purge or unload in that window, lands in the next amount left
 rather than in the print's grams. Either way Spoolbook ends up with Materials'
 amount left, unless the spool was weighed or its amount set there since; only
 how the grams are split between the print and the spool's other use can be off.
+
+A print's start needs Materials too, for the weights it starts with. While
+Materials doesn't answer, the start is tried again for 10 minutes after the
+print started, and for at least 2 minutes. If Materials or Connect refuses
+the read, that is 30 seconds. Then the print is skipped, and the log names
+the printer and the print: its grams aren't recorded, only the spool's
+amount left. An outage is waited for once: after a skip, each further start
+gets 5 seconds, until one works or Materials sends an event.
+
+Everything behind a start that is tried again waits. Connect queues up to
+1 MB of this module's events meanwhile, which is over a thousand. A start
+handled late has its weights read late, so its print comes out short by what
+it had used until then. If the print is over by then, its grams aren't known:
+the log says so, and only the amount left is sent. A module that was down for
+a whole print sends that too, if Connect still has the print's events: it
+keeps a printer's last 32 lasting events, or 32 KB, of any type, and replays
+none of them once there were more.
 
 Design: [Spoolbook's spike](https://github.com/unstable-studios/spoolbook/blob/main/docs/spikes/prusa-connect-local.md),
 issue unstable-studios/spoolbook#239.

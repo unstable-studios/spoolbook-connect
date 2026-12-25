@@ -21,6 +21,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
+	"github.com/prusa3d/prusa-connect/sdk/stateapi"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/bridge"
 	"github.com/unstable-studios/spoolbook-connect/internal/setup"
@@ -171,6 +172,10 @@ func TestDispatcherRetriesThenSkips(t *testing.T) {
 		"a clock ahead":         {-time.Hour, down, RetryFor},
 		"no time":               {0, down, RetryFor},
 		"refused":               {0, fmt.Errorf("materials: %w", errRefused), RefusedFor},
+		"a full store":          {0, fmt.Errorf("put: %w", stateapi.ErrNamespaceFull), RetryBriefly},
+		"a broken record":       {0, fmt.Errorf("get: %w", bridgekit.ErrUnreadable), 0},
+		"a record too large":    {0, fmt.Errorf("put: %w", stateapi.ErrValueTooLarge), 0},
+		"a key it refuses":      {0, fmt.Errorf("put: %w", stateapi.ErrKey), 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -179,19 +184,13 @@ func TestDispatcherRetriesThenSkips(t *testing.T) {
 				rec := &recorder{fail: tc.err}
 				d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: slog.New(slog.NewTextHandler(&logged, nil))}
 				start := time.Now()
-				w := busapi.Window{Cursor: "c2", Events: []json.RawMessage{
-					timed(t, envelope(t, "1", event.TypeDeviceJobStarted, "device:p1", event.JobStarted{JobID: "j1", DisplayName: "Benchy"}), start.Add(-tc.age)),
-				}}
+				at := start.Add(-tc.age)
 				if name == "no time" {
-					w.Events[0] = timed(t, w.Events[0], time.Time{})
+					at = time.Time{}
 				}
 
-				for d.Window(t.Context(), w) != nil {
-					if cursor(d) != "" {
-						t.Fatal("cursor moved past a failed window")
-					}
-
-					time.Sleep(time.Second)
+				if err := d.Window(t.Context(), busapi.Window{Cursor: "c2", Events: []json.RawMessage{started(t, "p1", "j1", at)}}); err != nil {
+					t.Fatal(err)
 				}
 
 				if tried := time.Since(start); tried != tc.tried {
@@ -202,7 +201,7 @@ func TestDispatcherRetriesThenSkips(t *testing.T) {
 					t.Error("cursor not kept after skipping")
 				}
 
-				for _, want := range []string{"device:p1", "j1", "Benchy"} {
+				for _, want := range []string{"device:p1", "j1", "Benchy", "skipped"} {
 					if !strings.Contains(logged.String(), want) {
 						t.Errorf("%q isn't in the log: %s", want, logged.String())
 					}
@@ -212,22 +211,169 @@ func TestDispatcherRetriesThenSkips(t *testing.T) {
 	}
 }
 
-// The module stops while an old event fails: it isn't given up on for that.
+// started is a printer's start event.
+func started(t *testing.T, device, job string, at time.Time) json.RawMessage {
+	t.Helper()
+
+	return timed(t, envelope(t, device+job, event.TypeDeviceJobStarted, "device:"+device, event.JobStarted{JobID: job, DisplayName: "Benchy", Started: at}), at)
+}
+
+// flaky fails the events it has an error for, by type.
+type flaky struct {
+	recorder
+	fails map[string]error
+	tried map[string]int
+}
+
+func (f *flaky) try(kind string) error {
+	f.tried[kind]++
+	return f.fails[kind]
+}
+
+func (f *flaky) OnJobStarted(_ context.Context, _ string, ev bridge.JobStarted) error {
+	f.tried[ev.JobID]++
+	return f.try("start")
+}
+
+func (f *flaky) OnJobSettled(context.Context, string, bridge.JobSettled) error {
+	return f.try("settle")
+}
+
+func (f *flaky) OnSpool(context.Context, bridge.SpoolEvent, time.Time) error { return f.try("spool") }
+
+func newFlaky() (*flaky, *Dispatcher) {
+	f := &flaky{fails: map[string]error{}, tried: map[string]int{}}
+	return f, &Dispatcher{Handler: f, KV: bridgekit.NewMemKV(), Log: quiet}
+}
+
+// 8 printers start and end a print while Materials is down. The outage is
+// waited for once: after that, each start has a short try. What works runs
+// once, and what was skipped stays skipped.
+func TestOneOutageIsWaitedForOnce(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		err   error
+		tried time.Duration
+	}{
+		"down":    {errors.New("materials down"), RetryFor + 7*RetryBriefly},
+		"refused": {errRefused, RefusedFor + 7*RetryBriefly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f, d := newFlaky()
+				f.fails["start"] = tc.err
+				begun := time.Now()
+
+				w := busapi.Window{Cursor: "c1"}
+				for i := range 8 {
+					p := fmt.Sprint("p", i)
+					w.Events = append(w.Events, started(t, p, "j"+p, begun),
+						envelope(t, "s"+p, event.TypeDeviceJobSettled, "device:"+p, event.JobSettled{JobID: "j" + p}))
+				}
+
+				if err := d.Window(t.Context(), w); err != nil {
+					t.Fatal(err)
+				}
+
+				if took := time.Since(begun); took != tc.tried {
+					t.Errorf("the stream waited %v", took)
+				}
+
+				// tried at 0, 1, 3 and 5 s
+				if f.tried["settle"] != 8 || f.tried["jp7"] != 4 {
+					t.Errorf("tried %v", f.tried)
+				}
+			})
+		})
+	}
+}
+
+// Only a sign that what was down is back ends an outage. The next one is waited
+// for again.
+func TestOutageEnds(t *testing.T) {
+	t.Parallel()
+
+	settle := func(t *testing.T, _ time.Time) json.RawMessage {
+		return envelope(t, "s", event.TypeDeviceJobSettled, "device:p1", event.JobSettled{JobID: "j1"})
+	}
+	spool := func(t *testing.T, at time.Time) json.RawMessage {
+		return timed(t, envelope(t, "m", TypeMaterialsSpool, "sink:materials", map[string]any{"spool_id": 1}), at)
+	}
+
+	for name, tc := range map[string]struct {
+		event func(t *testing.T, now time.Time) json.RawMessage
+		tried time.Duration
+	}{
+		"a start works":                 {func(t *testing.T, now time.Time) json.RawMessage { return started(t, "p2", "ok", now) }, RetryFor},
+		"Materials sends an event":      {spool, RetryFor},
+		"one it sent before the outage": {func(t *testing.T, now time.Time) json.RawMessage { return spool(t, now.Add(-time.Hour)) }, RetryBriefly},
+		"a settle needs no Materials":   {settle, RetryBriefly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f, d := newFlaky()
+				window := func(raw json.RawMessage) time.Duration {
+					start := time.Now()
+					if err := d.Window(t.Context(), busapi.Window{Events: []json.RawMessage{raw}}); err != nil {
+						t.Fatal(err)
+					}
+
+					return time.Since(start)
+				}
+
+				down := errors.New("materials down")
+				f.fails["start"] = down
+				window(started(t, "p1", "j1", time.Now()))
+				time.Sleep(time.Second)
+
+				f.fails["start"] = nil
+				window(tc.event(t, time.Now()))
+
+				f.fails["start"] = down
+				if tried := window(started(t, "p1", "j2", time.Now())); tried != tc.tried {
+					t.Errorf("the next start was tried for %v", tried)
+				}
+			})
+		})
+	}
+}
+
+// One broken record or a full store says nothing of the next event.
+func TestBrokenRecordIsNoOutage(t *testing.T) {
+	t.Parallel()
+
+	for _, broken := range []error{bridgekit.ErrUnreadable, stateapi.ErrNamespaceFull} {
+		synctest.Test(t, func(t *testing.T) {
+			f, d := newFlaky()
+			f.fails["settle"], f.fails["start"] = broken, errors.New("materials down")
+			begun := time.Now()
+			_ = d.Window(t.Context(), busapi.Window{Events: []json.RawMessage{
+				envelope(t, "s", event.TypeDeviceJobSettled, "device:p1", event.JobSettled{JobID: "j1"}),
+				started(t, "p1", "j2", begun.Add(RetryFor)),
+			}})
+
+			if waited := time.Since(begun); waited < RetryFor {
+				t.Errorf("%v: the start after it was tried for %v", broken, waited)
+			}
+		})
+	}
+}
+
+// The module stops while an event fails: at once, and the window is read again.
 func TestDispatcherKeepsAnEventWhenStopped(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		d := &Dispatcher{Handler: &recorder{fail: context.Canceled}, KV: bridgekit.NewMemKV(), Log: quiet}
-		w := busapi.Window{Cursor: "c2", Events: []json.RawMessage{
-			envelope(t, "1", event.TypeDeviceJobStarted, "device:p1", event.JobStarted{JobID: "j1"}),
-		}}
-
-		_ = d.Window(t.Context(), w)
-		time.Sleep(2 * RetryFor)
-
+		d := &Dispatcher{Handler: &recorder{fail: errors.New("down")}, KV: bridgekit.NewMemKV(), Log: quiet}
 		ctx, stop := context.WithCancel(t.Context())
-		stop()
-		if err := d.Window(ctx, w); err == nil || cursor(d) != "" {
-			t.Errorf("skipped: %v, cursor %q", err, cursor(d))
+		time.AfterFunc(90*time.Second, stop)
+		begun := time.Now()
+
+		err := d.Window(ctx, busapi.Window{Cursor: "c2", Events: []json.RawMessage{started(t, "p1", "j1", begun)}})
+		if !errors.Is(err, context.Canceled) || cursor(d) != "" || time.Since(begun) != 90*time.Second {
+			t.Errorf("ended with %v after %v, cursor %q", err, time.Since(begun), cursor(d))
 		}
 	})
 }
