@@ -998,6 +998,120 @@ func TestTimeAheadOfSpoolbooksClockIsNotKept(t *testing.T) {
 	}
 }
 
+// markKV refuses the reads of a spool's kept time that refuse picks, by their
+// number from 1, and every read while down.
+type markKV struct {
+	KV
+	refuse func(read int) bool
+	reads  int
+	down   bool
+}
+
+func (k *markKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if strings.HasPrefix(key, untimedPrefix) {
+		if k.reads++; k.refuse(k.reads) {
+			return nil, errors.New("busy")
+		}
+	}
+
+	if k.down {
+		return nil, errors.New("busy")
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+// The store doesn't give the time kept for the spool. Nothing goes, with a time
+// or without, until it does: the amount would go as of before that time.
+func TestAmountWaitsForTheTimeKept(t *testing.T) {
+	t.Parallel()
+
+	for _, timed := range []bool{true, false} {
+		// the whole store down with it, so the failure isn't kept either
+		for _, down := range []bool{false, true} {
+			t.Run(fmt.Sprintf("timed %v, down %v", timed, down), func(t *testing.T) {
+				t.Parallel()
+
+				_, mem, c := newOutbox()
+				ctx := context.Background()
+				kv := &markKV{KV: mem}
+				kv.refuse = func(n int) bool { kv.down = down && n == 1; return n == 1 }
+				o := NewOutbox(kv, quiet, c.now)
+				mark, s1 := c.now(), linkTo("s1")
+				_ = PutJSON(ctx, mem, untimedKey(s1), mark)
+				_ = o.Remaining(ctx, s1, 470, mark.Add(-30*time.Minute), 0)
+				want := "s1 470 " + spoolbook.Stamp(mark)
+				if !timed {
+					left, _ := o.Pending(ctx)
+					left[0].Body.At = ""
+					_ = PutJSON(ctx, mem, left[0].Key, left[0])
+					want = "s1 470 "
+				}
+
+				send := &fakeSender{date: mark}
+				wait, err := o.Flush(ctx, send)
+				if err != nil || wait != Backoff(1) || len(send.sent) != 0 {
+					t.Fatalf("again in %v, %v, sent %v", wait, err, sentAt(send))
+				}
+
+				kv.down = false
+				c.advance(wait)
+				_, _ = o.Flush(ctx, send)
+				wantSent(t, send, want)
+				if left, _ := o.Pending(ctx); len(left) != 0 {
+					t.Errorf("pending %+v", left)
+				}
+			})
+		}
+	}
+}
+
+// An amount went without a time, and the store stops giving the one kept
+// before. The answer's is older, and doesn't replace it.
+func TestTimeKeptIsReadBeforeTheSend(t *testing.T) {
+	t.Parallel()
+
+	_, mem, c := newOutbox()
+	ctx := context.Background()
+	kv := &markKV{KV: mem, refuse: func(n int) bool { return n > 1 }}
+	o := NewOutbox(kv, quiet, c.now)
+	mark, s1 := c.now(), linkTo("s1")
+	_ = PutJSON(ctx, mem, untimedKey(s1), mark)
+	_ = o.Remaining(ctx, s1, 470, mark, 0)
+
+	send := &fakeSender{answers: []error{failed(400, 0)}, date: mark, dated: spoolbook.Stamp(mark.Add(-time.Hour))}
+	_, _ = o.Flush(ctx, send)
+	wantSent(t, send, "s1 470 "+spoolbook.Stamp(mark), "s1 470 ")
+
+	var kept time.Time
+	if err := GetJSON(ctx, mem, untimedKey(s1), &kept); err != nil || !kept.Equal(mark) {
+		t.Errorf("kept %v, %v", kept, err)
+	}
+}
+
+// A kept time that doesn't parse never will: the amount goes with its own, and
+// the record is removed.
+func TestUnreadableTimeKeptIsNone(t *testing.T) {
+	t.Parallel()
+
+	o, kv, c := newOutbox()
+	ctx := context.Background()
+	at, s1 := c.now().Add(-time.Hour), linkTo("s1")
+	_ = kv.Put(ctx, untimedKey(s1), []byte(`"yesterday"`))
+	_ = o.Remaining(ctx, s1, 470, at, 0)
+
+	send := &fakeSender{}
+	wait, err := o.Flush(ctx, send)
+	if wait != 0 || err != nil {
+		t.Errorf("again in %v, %v", wait, err)
+	}
+
+	wantSent(t, send, "s1 470 "+spoolbook.Stamp(at))
+	if _, err := kv.Get(ctx, untimedKey(s1)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the record is still there: %v", err)
+	}
+}
+
 // An amount without a time that the spool has already: spoolbook sets nothing
 // and answers with the time from before the print that left it so. What is
 // kept from that print stands.

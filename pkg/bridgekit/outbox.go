@@ -549,13 +549,26 @@ func untimedKey(spool spoolbook.Spool) string {
 // went without one, zero for none. It is when that arrived, so a newer amount
 // from before then would look older than it: it would be left out, or have that
 // one's print taken off again.
-func (o *Outbox) notBefore(ctx context.Context, spool spoolbook.Spool) time.Time {
+//
+// One that doesn't parse is none, and removed: it would never read any better.
+// A store that doesn't answer is an error, as the time may be there.
+func (o *Outbox) notBefore(ctx context.Context, spool spoolbook.Spool) (time.Time, error) {
 	var mark time.Time
-	if err := GetJSON(ctx, o.kv, untimedKey(spool), &mark); err != nil && !errors.Is(err, ErrNotFound) {
-		o.log.Warn("could not read when a spool's amount went without a time", "spool", spool.String(), "error", err)
-	}
 
-	return mark
+	key := untimedKey(spool)
+	switch err := GetJSON(ctx, o.kv, key, &mark); {
+	case err == nil:
+		return mark, nil
+	case errors.Is(err, ErrNotFound):
+		return time.Time{}, nil
+	case errors.Is(err, ErrUnreadable):
+		o.log.Warn("unreadable time of a spool's amount; removed", "spool", spool.String(), "key", key, "error", err)
+		_ = o.kv.Delete(ctx, key)
+
+		return time.Time{}, nil
+	default:
+		return time.Time{}, fmt.Errorf("read %s: %w", key, err)
+	}
 }
 
 // untimed is u without its times. The print is a copy: u's may be shared.
@@ -627,12 +640,21 @@ func arrived(res spoolbook.Result, sent *spoolbook.Print, kept time.Time) time.T
 // went without a time. Spoolbook answers 400 to a time ahead of its clock, so
 // an update refused with its times goes again without them: a wrong clock here
 // costs the times, not the update. e keeps what was sent, for a retry.
+//
+// That last one's time is read before anything goes, and nothing goes without
+// it: read after, a failure would be too late to try again.
 func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Result, error) {
-	if e.Body.At != "" {
-		if mark := o.notBefore(ctx, e.Spool); !mark.IsZero() {
-			if at, err := time.Parse(time.RFC3339Nano, e.Body.At); err != nil || at.Before(mark) {
-				e.Body.At = spoolbook.Stamp(mark)
-			}
+	var mark time.Time
+	if e.Body.Remaining != nil {
+		var err error
+		if mark, err = o.notBefore(ctx, e.Spool); err != nil {
+			return spoolbook.Result{}, err
+		}
+	}
+
+	if e.Body.At != "" && !mark.IsZero() {
+		if at, err := time.Parse(time.RFC3339Nano, e.Body.At); err != nil || at.Before(mark) {
+			e.Body.At = spoolbook.Stamp(mark)
 		}
 	}
 
@@ -651,15 +673,14 @@ func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Res
 		return res, err
 	}
 
-	o.keepArrived(ctx, e.Spool, res, e.Body.Print)
+	o.keepArrived(ctx, e.Spool, res, e.Body.Print, mark)
 
 	return res, nil
 }
 
 // keepArrived keeps arrived for notBefore, from the answer to an amount that
-// went without a time.
-func (o *Outbox) keepArrived(ctx context.Context, spool spoolbook.Spool, res spoolbook.Result, print *spoolbook.Print) {
-	kept := o.notBefore(ctx, spool)
+// went without a time. kept is what notBefore gave before it went.
+func (o *Outbox) keepArrived(ctx context.Context, spool spoolbook.Spool, res spoolbook.Result, print *spoolbook.Print, kept time.Time) {
 	at := arrived(res, print, kept)
 
 	var err error
@@ -837,13 +858,21 @@ func (o *Outbox) done(ctx context.Context, e Entry) {
 	}
 }
 
-// retry puts an entry back for later, unless a newer one replaced it.
+// retry puts an entry back for later, unless a newer one replaced it. A store
+// that doesn't say leaves it as it was, due again after wait all the same.
 func (o *Outbox) retry(ctx context.Context, e Entry, wait time.Duration, cause error) time.Time {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	var held Entry
-	if err := GetJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
+
+	err := GetJSON(ctx, o.kv, e.Key, &held)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		o.log.Warn("could not keep a failed update", "key", e.Key, "error", err)
+		return o.now().Add(wait)
+	}
+
+	if err != nil || held.Seq != e.Seq {
 		return time.Time{}
 	}
 
