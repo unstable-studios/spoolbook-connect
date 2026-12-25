@@ -209,3 +209,53 @@ func TestSettleRemovesAPrintLeftBehind(t *testing.T) {
 		t.Errorf("queued %+v", e)
 	}
 }
+
+// A recorded print is sent at once, while its last look is still tried.
+func TestPrintGoesBeforeTheLastLook(t *testing.T) {
+	t.Parallel()
+
+	b, s, _ := setupSilent(t)
+	s.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 790}}
+	s.spools[1] = MaterialsSpool{ID: 1, Remaining: 790}
+	s.fails = map[string]int{"spool": 1}
+
+	looks := 0
+	b.Wake = func() {
+		if e := pending(t, b); len(e) == 1 && s.asked["spool"] == 0 {
+			looks++
+		}
+	}
+
+	_ = settled(b, t.Context(), "p1", JobSettled{JobID: "j1", Outcome: Finished})
+	if looks == 0 {
+		t.Error("the sender wasn't woken before the last look")
+	}
+}
+
+// Materials told of an amount after the print was recorded, and has another by
+// the time the last look works: that one is newer.
+func TestLastLookIsNoOlderThanWhatWasTold(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := t.Context()
+	recorded := c.now()
+	told := recorded.Add(time.Hour)
+	c.advance(2 * time.Hour)
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 785}, told)
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+
+	job := Job{DeviceID: "p1", JobID: "j1", Tools: []JobTool{{ToolID: "0", SpoolID: 1}}}
+	if err := b.recheck(ctx, Settle{Job: job, Recorded: true, AsOf: recorded}); err != nil {
+		t.Fatal(err)
+	}
+
+	var last bridgekit.Entry
+	for _, e := range pending(t, b) {
+		last = e
+	}
+
+	if *last.Body.Remaining != 780 || last.Body.At != spoolbook.Stamp(told) {
+		t.Errorf("queued %+v", last)
+	}
+}

@@ -56,8 +56,9 @@ func settleKey(deviceID, jobID string) string { return settlePrefix + deviceID +
 // answer before the print is dropped, and then as long for the last look.
 const GiveUpAfter = 24 * time.Hour
 
-// CallTimeout is how long a call to Connect or Materials may take. Whoever
-// makes it (internal/connect) ends it then: the event stream waits for it.
+// CallTimeout is how long a read of Connect or Materials may take, per page.
+// internal/connect ends it then, as the event stream and settles wait for it.
+// A write to Materials has no such limit: cut short, it could still be made.
 const CallTimeout = 30 * time.Second
 
 // cacheFor is how long a read of a printer's tools or jobs is reused by
@@ -526,6 +527,9 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 			// no telling what the day changed: as the print left them
 			s.AsOf, s.GaveUp = s.Ended, true
 		}
+
+		// not after the last look, which can take a day
+		b.wake()
 	}
 
 	stored := false
@@ -555,8 +559,6 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 		b.Log.Warn("could not remove a settled print", "key", key, "error", err)
 	}
 	b.settleMu.Unlock()
-
-	b.wake()
 }
 
 // retry runs do until it works, with backoff, keeping the tries in the record.
@@ -697,8 +699,9 @@ func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, s Settle) erro
 		return nil
 	}
 
+	// another amount than the last one told of is newer than that
 	at := s.AsOf
-	if ok && told.remaining == remaining {
+	if ok && (told.remaining == remaining || told.changed.After(at)) {
 		at = told.changed
 	}
 
