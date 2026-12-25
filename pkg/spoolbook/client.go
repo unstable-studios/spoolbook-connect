@@ -104,9 +104,9 @@ type Update struct {
 	// At is when Remaining was so and Print finished, RFC 3339 in UTC to the
 	// millisecond (Stamp): spoolbook keeps an amount set or weighed since.
 	// Empty means as it arrives. A spoolbook from before the field ignores it.
-	At        string    `json:"at,omitempty"`
-	Loaded    *Loaded   `json:"loaded,omitempty"`
-	Unloaded  *Unloaded `json:"unloaded,omitempty"`
+	At       string    `json:"at,omitempty"`
+	Loaded   *Loaded   `json:"loaded,omitempty"`
+	Unloaded *Unloaded `json:"unloaded,omitempty"`
 	// Finished true marks the spool used up now; false brings it back.
 	Finished *bool `json:"finished,omitempty"`
 }

@@ -742,11 +742,11 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 
 	happened := c.now()
 	c.advance(time.Hour)
-	_ = o.Remaining(ctx, linkTo("s1"), 490, happened, 0)
+	_ = o.Remaining(ctx, linkTo("s1"), 490, happened, remainingDelay)
 	_ = o.Remaining(ctx, linkTo("s2"), 300, happened, 0)
 
-	// the one behind it isn't taken in this pass: it stays without a time
-	send := &fakeSender{answers: []error{nil, networkDown}}
+	// the one behind it goes later, after a restart: still without a time
+	send := &fakeSender{}
 	wait, _ := o.Flush(ctx, send)
 	c.advance(wait)
 	o = NewOutbox(kv, quiet, c.now)

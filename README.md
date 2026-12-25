@@ -272,11 +272,11 @@ a rollback costs:
 - After you upgrade again, a dropped amount goes again only once the weight
   changes: the link still holds the amount last queued before the rollback.
 
-Rolling back to 0.3.8 or an older 0.3.x drops nothing: it sends what is queued without the times,
-so Spoolbook dates each as it arrives. An update queued by 0.3.8 or older has
-no time and goes without one after the upgrade, and so does any queued behind
-it for the same spool: with its own time it would look older, and Spoolbook
-would leave its amount out.
+Rolling back to 0.3.8 or an older 0.3.x drops nothing: it sends what is queued
+without the times, so Spoolbook dates each as it arrives. An update queued by
+0.3.8 or older has no time and goes without one after the upgrade, and so does
+any queued behind it for the same spool: with its own time it would look older,
+and Spoolbook would leave its amount out.
 
 ## Delivery
 
