@@ -969,6 +969,12 @@ func TestSettleSendsWhenTheAmountLastChanged(t *testing.T) {
 	// told again later, for something else about the spool
 	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, changed.Add(time.Hour))
 
+	// and the other way around: read before its event got here
+	_ = b.see(2, 300, c.now())
+	if at := b.see(2, 300, changed); !at.Equal(changed) {
+		t.Errorf("spool 2 changed at %v, want %v", at, changed)
+	}
+
 	settles, _ := b.settles(ctx)
 	b.Settle(ctx, settles[0])
 

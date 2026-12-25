@@ -516,32 +516,27 @@ func sortEntries(entries []Entry) {
 }
 
 // untimedMargin is how far this machine's clock may be behind spoolbook's
-// without an update queued just after an untimed one looking older than it.
+// without an update queued just after an untimed one looking older than it,
+// where spoolbook doesn't say when it dated that one.
 const untimedMargin = time.Minute
 
-// untimedKey keeps when a spool's amount last went without a time.
+// untimedKey keeps what time spoolbook gave a spool's last amount without one.
 func untimedKey(spool spoolbook.Spool) string {
 	sum := sha256.Sum256([]byte(spool.String()))
 
 	return untimedPrefix + hex.EncodeToString(sum[:16])
 }
 
-// outdated says at is from before the spool's last amount without a time.
-// Spoolbook dated that one as it arrived, so with its own time an update from
-// before then would look older than it, and its amount would be left out.
-func (o *Outbox) outdated(ctx context.Context, spool spoolbook.Spool, at string) (outdated, marked bool) {
+// notBefore is what time spoolbook gave the spool's last amount that went
+// without one, zero for none. It is when that arrived, so a newer amount from
+// before then would look older than it, and be left out.
+func (o *Outbox) notBefore(ctx context.Context, spool spoolbook.Spool) time.Time {
 	var mark time.Time
-	if err := GetJSON(ctx, o.kv, untimedKey(spool), &mark); err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			o.log.Warn("could not read when a spool's amount went without a time", "spool", spool.String(), "error", err)
-		}
-
-		return false, false
+	if err := GetJSON(ctx, o.kv, untimedKey(spool), &mark); err != nil && !errors.Is(err, ErrNotFound) {
+		o.log.Warn("could not read when a spool's amount went without a time", "spool", spool.String(), "error", err)
 	}
 
-	t, err := time.Parse(time.RFC3339Nano, at)
-
-	return err != nil || !t.After(mark), true
+	return mark
 }
 
 // untimed is u without its times. The print is a copy: u's may be shared.
@@ -556,16 +551,21 @@ func untimed(u spoolbook.Update) spoolbook.Update {
 	return u
 }
 
-// send sends one entry. Spoolbook answers 400 to a time ahead of its clock, so
+// send sends one entry. Its amount goes at least as late as the last one that
+// went without a time. Spoolbook answers 400 to a time ahead of its clock, so
 // an update refused with its times goes again without them: a wrong clock here
 // costs the times, not the update. e keeps what was sent, for a retry.
 func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Result, error) {
-	marked := false
+	var mark time.Time
+	passed := false
 
 	if e.Body.At != "" {
-		var outdated bool
-		if outdated, marked = o.outdated(ctx, e.Spool, e.Body.At); outdated {
-			e.Body = untimed(e.Body)
+		if mark = o.notBefore(ctx, e.Spool); !mark.IsZero() {
+			if at, err := time.Parse(time.RFC3339Nano, e.Body.At); err == nil && at.After(mark) {
+				passed = true
+			} else {
+				e.Body.At = spoolbook.Stamp(mark)
+			}
 		}
 	}
 
@@ -586,9 +586,14 @@ func (o *Outbox) send(ctx context.Context, send Sender, e *Entry) (spoolbook.Res
 
 	var kept error
 	if e.Body.At == "" {
-		kept = PutJSON(ctx, o.kv, untimedKey(e.Spool), o.now().Add(untimedMargin))
-	} else if marked {
-		// a newer amount with its time stands now
+		var unsaid error
+		if mark, unsaid = time.Parse(time.RFC3339Nano, res.Spool.RemainingAt); unsaid != nil {
+			mark = o.now().Add(untimedMargin)
+		}
+
+		kept = PutJSON(ctx, o.kv, untimedKey(e.Spool), mark)
+	} else if passed {
+		// a newer amount with its own time stands now
 		if kept = o.kv.Delete(ctx, untimedKey(e.Spool)); errors.Is(kept, ErrNotFound) {
 			kept = nil
 		}

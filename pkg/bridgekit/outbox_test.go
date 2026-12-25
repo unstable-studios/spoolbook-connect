@@ -21,6 +21,8 @@ type fakeSender struct {
 	during func()
 	// unchanged answers that spoolbook saved nothing
 	unchanged bool
+	// dated is the time spoolbook says the spool's amount has
+	dated string
 }
 
 func (s *fakeSender) Send(_ context.Context, spool spoolbook.Spool, u spoolbook.Update) (spoolbook.Result, error) {
@@ -33,7 +35,10 @@ func (s *fakeSender) Send(_ context.Context, spool spoolbook.Spool, u spoolbook.
 	}
 
 	if len(s.answers) == 0 {
-		return spoolbook.Result{Changed: !s.unchanged}, nil
+		res := spoolbook.Result{Changed: !s.unchanged}
+		res.Spool.RemainingAt = s.dated
+
+		return res, nil
 	}
 
 	err := s.answers[0]
@@ -730,7 +735,8 @@ func TestNoTimeOrALaterOneIsNow(t *testing.T) {
 }
 
 // A print 0.3.8 queued has no time, so spoolbook dates it as it arrives.
-// Those queued behind it since would look older than it with theirs.
+// A newer amount from before then would look older than it, so it takes that
+// time; it still doesn't go over a later weighing.
 func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 	t.Parallel()
 
@@ -750,24 +756,26 @@ func TestUpdateQueuedWithoutATimeGoesWithout(t *testing.T) {
 	_ = o.Remaining(ctx, linkTo("s1"), 490, happened, remainingDelay)
 	_ = o.Remaining(ctx, linkTo("s2"), 300, happened, 0)
 
-	// the one behind it goes later, after a restart: without a time too
-	send := &fakeSender{}
+	// the one behind it goes later, after a restart
+	dated := c.now().Add(3 * time.Second)
+	send := &fakeSender{dated: spoolbook.Stamp(dated)}
 	wait, _ := o.Flush(ctx, send)
 	c.advance(wait)
 	o = NewOutbox(kv, quiet, c.now)
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500  print ", "s2 300 2026-11-19T10:00:00.000Z", "s1 490 ")
+	wantSent(t, send, "s1 500  print ", "s2 300 2026-11-19T10:00:00.000Z", "s1 490 "+spoolbook.Stamp(dated))
 
-	// one from before it went, queued only now: a print that settled late
+	// one from before it went, queued only now: a print that settled late,
+	// which ended when it did
+	c.advance(5 * time.Hour)
 	p := spoolbook.Print{Print: PrintID("p", "late", time.Time{}, "0"), Grams: 10}
 	_ = o.Print(ctx, linkTo("s1"), 480, happened, p, happened)
 	send = &fakeSender{}
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 480  print ")
+	wantSent(t, send, "s1 480 "+spoolbook.Stamp(dated)+" print "+spoolbook.Stamp(happened))
 
-	// one from after has its time again, and the next no longer asks
-	c.advance(2 * untimedMargin)
-	after := c.now()
+	// one from after has its own time, and the next no longer asks
+	after := dated.Add(time.Millisecond)
 	_ = o.Remaining(ctx, linkTo("s1"), 470, after, 0)
 	send = &fakeSender{}
 	_, _ = o.Flush(ctx, send)
@@ -798,7 +806,10 @@ func TestAmountReplacedDuringASendWithoutATime(t *testing.T) {
 	}}
 	_, _ = o.Flush(ctx, send)
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500  print ", "s1 490 ", "s1 480 ")
+
+	// spoolbook didn't say when it dated it: a margin past now
+	at := "2026-11-19T10:01:01.000Z"
+	wantSent(t, send, "s1 500  print ", "s1 490 "+at, "s1 480 "+at)
 }
 
 // A clock ahead of spoolbook's: the time goes, not the update.
@@ -820,7 +831,8 @@ func TestRefusedTimeIsLeftOut(t *testing.T) {
 
 	c.advance(wait)
 	_, _ = o.Flush(ctx, send)
-	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z print 2026-11-19T10:00:00.000Z", "s1 500  print ", "s1 500  print ", "s1 490 ")
+	wantSent(t, send, "s1 500 2026-11-19T10:00:00.000Z print 2026-11-19T10:00:00.000Z", "s1 500  print ", "s1 500  print ",
+		"s1 490 "+spoolbook.Stamp(c.now().Add(untimedMargin)))
 
 	if left, _ := o.Pending(ctx); len(left) != 0 {
 		t.Fatalf("pending %+v", left)

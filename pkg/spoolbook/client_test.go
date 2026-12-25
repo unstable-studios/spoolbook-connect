@@ -46,7 +46,7 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 		got.auth, got.ctype = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &got.body)
-		_, _ = w.Write([]byte(`{"spool":{"id":"s1","remaining":470},"revision":7,"changed":true}`))
+		_, _ = w.Write([]byte(`{"spool":{"id":"s1","remaining":470,"remaining_at":"2026-11-19T21:30:00.5Z"},"revision":7,"changed":true}`))
 	})
 
 	remaining := 480.5
@@ -60,7 +60,8 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if res.Revision != 7 || !res.Changed || res.Spool.Remaining == nil || *res.Spool.Remaining != 470 {
+	if res.Revision != 7 || !res.Changed || res.Spool.Remaining == nil || *res.Spool.Remaining != 470 ||
+		res.Spool.RemainingAt != "2026-11-19T21:30:00.5Z" {
 		t.Errorf("result = %+v", res)
 	}
 

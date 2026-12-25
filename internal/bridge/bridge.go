@@ -159,8 +159,8 @@ type Bridge struct {
 // seenWeight is the last amount Materials reported for a spool.
 type seenWeight struct {
 	remaining float64
-	// at is when this module last heard it, and changed when Connect first
-	// saw it, which may be long before.
+	// at is when this module last heard it, and changed the earliest Connect
+	// is known to have had it, which may be long before.
 	at      time.Time
 	changed time.Time
 }
@@ -175,7 +175,7 @@ func (b *Bridge) see(spoolID int64, remaining float64, at time.Time) time.Time {
 		b.seenAt = map[int64]seenWeight{}
 	}
 
-	if was, ok := b.seenAt[spoolID]; ok && was.remaining == remaining {
+	if was, ok := b.seenAt[spoolID]; ok && was.remaining == remaining && was.changed.Before(at) {
 		at = was.changed
 	}
 

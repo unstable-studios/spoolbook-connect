@@ -122,6 +122,10 @@ type Result struct {
 	// was set, or a print counted, after Update.At.
 	Spool struct {
 		Remaining *float64 `json:"remaining"`
+		// RemainingAt is when its amount was set, by spoolbook's clock where
+		// the update that set it had no time. Text, so that one in another
+		// form doesn't make the whole answer unreadable.
+		RemainingAt string `json:"remaining_at"`
 	} `json:"spool"`
 }
 
