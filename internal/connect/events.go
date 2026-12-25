@@ -54,8 +54,11 @@ const (
 	// change.
 	RefusedFor = 30 * time.Second
 	// RetryBriefly is for one that fails while an outage lasts that another
-	// was given up on in, so 8 starts in one hold the stream for RetryFor and
-	// 7 times this. And for a full store, which only the outbox can empty.
+	// was given up on in. 8 starts in one hold the stream for RetryFor and 7
+	// times this, 10 min 35 s, where each read fails at once, as with Materials
+	// down. A read that hangs is waited for past that, for 10 s by Connect or
+	// 30 s here (bridge.CallTimeout): about 11 to 14 minutes. And for a full
+	// store, which only the outbox can empty.
 	RetryBriefly = 5 * time.Second
 )
 
