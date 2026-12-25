@@ -265,8 +265,8 @@ func (b *Bridge) queue(ctx context.Context, spoolID int64, remaining float64, at
 		return nil
 	}
 
-	if b.printing(ctx, spoolID) {
-		return nil
+	if printing, err := b.printing(ctx, spoolID); err != nil || printing {
+		return err
 	}
 
 	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, at, RemainingDelay); err != nil {
@@ -293,7 +293,8 @@ func (b *Bridge) Made(ctx context.Context, spoolID int64, at time.Time) error {
 	return b.queue(ctx, spoolID, told.remaining, told.changed)
 }
 
-// jobs returns the prints in progress, removing any kept past JobExpiry.
+// jobs returns the prints in progress, removing any kept past JobExpiry or
+// that doesn't parse. A store that doesn't answer is an error.
 func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 	keys, err := b.KV.List(ctx, jobPrefix)
 	if err != nil {
@@ -306,6 +307,10 @@ func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 		if err := bridgekit.GetJSON(ctx, b.KV, key, &job); err != nil {
 			if errors.Is(err, bridgekit.ErrNotFound) {
 				continue
+			}
+
+			if !errors.Is(err, bridgekit.ErrUnreadable) {
+				return nil, fmt.Errorf("read %s: %w", key, err)
 			}
 
 			b.Log.Warn("unreadable print record; removed", "key", key, "error", err)
@@ -341,6 +346,8 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 	if _, err := b.KV.Get(ctx, key); err == nil {
 		// a replay after a restart: the first reading is the one to keep
 		return nil
+	} else if !errors.Is(err, bridgekit.ErrNotFound) {
+		return err
 	}
 
 	b.forgetJobs(deviceID)

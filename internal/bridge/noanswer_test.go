@@ -136,7 +136,7 @@ func TestNoAnswerIsRemembered(t *testing.T) {
 	s.asked = map[string]int{}
 
 	for range 5 {
-		if !b.printing(t.Context(), 1) {
+		if printing, _ := b.printing(t.Context(), 1); !printing {
 			t.Error("not printing")
 		}
 	}
@@ -146,7 +146,7 @@ func TestNoAnswerIsRemembered(t *testing.T) {
 	}
 
 	c.advance(failedFor)
-	b.printing(t.Context(), 1)
+	_, _ = b.printing(t.Context(), 1)
 	if s.asked["jobs"] != 2 || s.asked["tools"] != 2 {
 		t.Errorf("asked %v after %v", s.asked, failedFor)
 	}

@@ -252,8 +252,11 @@ func (r *Runner) linkWith(ctx context.Context, id int64, path string, remaining 
 	}
 
 	var before *bridgekit.Link
-	if l, err := r.Links.Get(ctx, id); err == nil {
+	switch l, err := r.Links.Get(ctx, id); {
+	case err == nil:
 		before = &l
+	case !errors.Is(err, bridgekit.ErrNotFound) && !errors.Is(err, bridgekit.ErrUnreadable):
+		return fmt.Errorf("link %d to %s: %w", id, path, err)
 	}
 
 	if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: id, Spool: s, Remaining: remaining}); err != nil {
@@ -560,8 +563,11 @@ func (r *Runner) ends(ctx context.Context) (map[int64]Ends, error) {
 		}
 
 		var e Ends
-		if err := bridgekit.GetJSON(ctx, r.KV, k, &e); err == nil {
+		switch err := bridgekit.GetJSON(ctx, r.KV, k, &e); {
+		case err == nil:
 			out[id] = e
+		case !errors.Is(err, bridgekit.ErrNotFound) && !errors.Is(err, bridgekit.ErrUnreadable):
+			return nil, err
 		}
 	}
 

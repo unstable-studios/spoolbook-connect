@@ -134,25 +134,25 @@ func (b *Bridge) cachedJobs(ctx context.Context, deviceID string) (current, last
 // Both answer or fail in time (CallTimeout). The store has no limit
 // here, as Connect ends its calls after 10 s, and one cut short on this side
 // could still be made: a print's settle would be stored, and seem not to be.
-func (b *Bridge) printing(ctx context.Context, spoolID int64) bool {
+// It is an error when the store doesn't answer: with no print known to hold the
+// amount back, none would send it.
+func (b *Bridge) printing(ctx context.Context, spoolID int64) (bool, error) {
 	settles, err := b.settles(ctx)
 	if err != nil {
-		b.Log.Warn("could not read the prints settling", "error", err)
-		return true
+		return false, err
 	}
 
 	for _, s := range settles {
 		for _, t := range s.Job.Tools {
 			if t.SpoolID == spoolID {
-				return true
+				return true, nil
 			}
 		}
 	}
 
 	jobs, err := b.jobs(ctx)
 	if err != nil {
-		b.Log.Warn("could not read the prints in progress", "error", err)
-		return true
+		return false, err
 	}
 
 	for _, job := range jobs {
@@ -165,7 +165,9 @@ func (b *Bridge) printing(ctx context.Context, spoolID int64) bool {
 		} else if !open {
 			// settled from Connect's record just now: the settle sends it
 			if _, err := b.KV.Get(ctx, settleKey(job.DeviceID, job.JobID)); err == nil {
-				return true
+				return true, nil
+			} else if !errors.Is(err, bridgekit.ErrNotFound) {
+				return false, err
 			}
 
 			continue
@@ -175,7 +177,7 @@ func (b *Bridge) printing(ctx context.Context, spoolID int64) bool {
 		if err != nil {
 			// the settle sends the amount if it is still printing
 			b.Log.Warn("could not read the tools", "printer", job.DeviceID, "error", err)
-			return true
+			return true, nil
 		}
 
 		for _, t := range job.Tools {
@@ -185,13 +187,13 @@ func (b *Bridge) printing(ctx context.Context, spoolID int64) bool {
 
 			for _, now := range tools {
 				if now.ToolID == t.ToolID && now.SpoolID != nil && *now.SpoolID == spoolID {
-					return true
+					return true, nil
 				}
 			}
 		}
 	}
 
-	return false
+	return false, nil
 }
 
 func holds(job Job, spoolID int64) bool {
@@ -296,6 +298,10 @@ func (b *Bridge) settles(ctx context.Context) ([]Settle, error) {
 		if err := bridgekit.GetJSON(ctx, b.KV, key, &s); err != nil {
 			if errors.Is(err, bridgekit.ErrNotFound) {
 				continue
+			}
+
+			if !errors.Is(err, bridgekit.ErrUnreadable) {
+				return nil, fmt.Errorf("read %s: %w", key, err)
 			}
 
 			b.Log.Warn("unreadable settle record; removed", "key", key, "error", err)

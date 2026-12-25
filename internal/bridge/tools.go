@@ -191,8 +191,12 @@ func (b *Bridge) onTools(ctx context.Context) (map[string]map[string]int64, erro
 		}
 
 		raw, err := b.KV.Get(ctx, key)
-		if err != nil {
+		if errors.Is(err, bridgekit.ErrNotFound) {
 			continue
+		}
+
+		if err != nil {
+			return nil, err
 		}
 
 		id, err := strconv.ParseInt(string(raw), 10, 64)
