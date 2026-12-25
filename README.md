@@ -61,6 +61,11 @@ Delivery). Each print has a fixed id (SHA-256 of the printer, job, the job's
 start time and tool), so a retry or a replayed event never counts a print
 twice, and a job number a printer reuses after a reset is a new print.
 
+Each amount and print also says when it happened (`at`): when Connect saw the
+amount change, or the print's end. It stays the same however long the update
+waits. Spoolbook 0.1.95 and later use it, so an amount that arrives late doesn't
+replace one set or weighed in Spoolbook since; an older Spoolbook ignores it.
+
 **Grams and timing.** A settled print is handed to a worker, so the event
 stream never waits on it, and it is kept in the store until its updates are
 queued (a restart picks it up again). The worker reads the tools every 10 s
@@ -267,6 +272,12 @@ a rollback costs:
 - After you upgrade again, a dropped amount goes again only once the weight
   changes: the link still holds the amount last queued before the rollback.
 
+Rolling back to 0.3.8 or an older 0.3.x drops nothing: it sends what is queued without the times,
+so Spoolbook dates each as it arrives. An update queued by 0.3.8 or older has
+no time and goes without one after the upgrade, and so does any queued behind
+it for the same spool: with its own time it would look older, and Spoolbook
+would leave its amount out.
+
 ## Delivery
 
 - Retries with backoff (30 s doubling to 1 h) on 5xx, 409 (a conflict, or a
@@ -283,7 +294,14 @@ a rollback costs:
 - On 404 (no such spool, perhaps linked before it was made in Spoolbook),
   that spool's updates are kept and tried every 1 to 6 hours. After 7 days
   they are dropped and logged.
-- Gives up on 400, 413 and 422, logging each once: the update doesn't fit.
+- Gives up on 400, 413 and 422, logging each once: the update doesn't fit. An
+  amount or a print refused with a 400 is first sent again without its time:
+  Spoolbook refuses one more than 5 minutes ahead of its clock.
+- Spoolbook answers 200 with `changed: false` when it has the update already or
+  the spool's amount was set since. That is logged and not sent again.
+- The times are this machine's clock, in UTC. If it runs behind, Spoolbook
+  can take a new amount for one from before the spool was last weighed, and
+  leave it out. Keep the clock synced (NTP).
 - A queued record that can't be read is moved aside to `bad/` in the store
   and logged; the rest still goes.
 - A spool's updates go in order: a newer amount left waits behind an older

@@ -214,7 +214,7 @@ func TestOnSpool(t *testing.T) {
 			}
 
 			for _, ev := range tc.events {
-				if err := b.OnSpool(ctx, ev); err != nil {
+				if err := b.OnSpool(ctx, ev, time.Time{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -231,6 +231,24 @@ func TestOnSpool(t *testing.T) {
 				t.Errorf("queued %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestOnSpoolSendsWhenTheAmountChanged(t *testing.T) {
+	t.Parallel()
+
+	b, _, c, _ := setup(t)
+	ctx := context.Background()
+
+	// read after three hours down, in another zone
+	at := c.now().Add(-3 * time.Hour).In(time.FixedZone("CET", 3600))
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 800}, at)
+	// an event with no time
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 2, Remaining: 300}, time.Time{})
+
+	e := pending(t, b)
+	if len(e) != 2 || e[0].Body.At != "2026-11-19T07:00:00.000Z" || e[1].Body.At != "2026-11-19T10:00:00.000Z" {
+		t.Fatalf("queued %+v", e)
 	}
 }
 
@@ -357,7 +375,7 @@ func TestPrints(t *testing.T) {
 			// spool events while printing wait for the print
 			for _, tool := range tc.end {
 				if tool.SpoolID != nil {
-					if err := b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining}); err != nil {
+					if err := b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining}, time.Time{}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -367,7 +385,8 @@ func TestPrints(t *testing.T) {
 			c.advance(time.Hour)
 			b = newBridge(kv, m, c)
 			m.tools["p1"], m.spools = tc.end, tc.spools
-			ended := time.Date(2026, 11, 19, 11, 0, 0, 0, time.UTC)
+			// a while before it settles here, in another zone
+			ended := time.Date(2026, 11, 19, 11, 45, 0, 0, time.FixedZone("CET", 3600))
 			if err := settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: tc.outcome, Ended: ended}); err != nil {
 				t.Fatal(err)
 			}
@@ -385,6 +404,12 @@ func TestPrints(t *testing.T) {
 					}
 				}
 				got = append(got, q)
+
+				// the print's end, however late it settled; spool 2's own
+				// amount came before
+				if at := "2026-11-19T10:45:00.000Z"; tc.spools == nil && e.Body.At != at {
+					t.Errorf("at = %q, want %q", e.Body.At, at)
+				}
 			}
 
 			if len(got) != len(tc.want) {
@@ -405,7 +430,7 @@ func TestPrints(t *testing.T) {
 			before := len(pending(t, b))
 			for _, tool := range tc.end {
 				if tool.SpoolID != nil {
-					_ = b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining})
+					_ = b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining}, time.Time{})
 				}
 			}
 			if tc.spools == nil && len(pending(t, b)) != before {
@@ -468,7 +493,7 @@ func TestPrintSupersedesAQueuedAmount(t *testing.T) {
 
 	b, m, _, _ := setup(t)
 	ctx := context.Background()
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 820})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 820}, time.Time{})
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 780}}
@@ -512,7 +537,7 @@ func TestStaleJobsDoNotBlockASpool(t *testing.T) {
 
 			tc.then(b, m, c)
 
-			if err := b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 650}); err != nil {
+			if err := b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 650}, time.Time{}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -672,7 +697,7 @@ func TestSettleIsQuickAndHoldsItsSpool(t *testing.T) {
 	}
 
 	// while it settles, the spool's amount left waits for the print
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, time.Time{})
 	if e := pending(t, b); len(e) != 0 {
 		t.Fatalf("queued %+v", e)
 	}
@@ -870,15 +895,17 @@ func TestSettleRetryDoesNotBringBackAFinishedRecord(t *testing.T) {
 func TestSettleQueuesAnAmountHeldBack(t *testing.T) {
 	t.Parallel()
 
-	b, m, _, _ := setup(t)
+	b, m, c, _ := setup(t)
 	ctx := context.Background()
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 790}}
-	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished})
+	ended := c.now()
+	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+	c.advance(time.Minute)
 
 	// reported while it settled: held back
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 790})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 790}, time.Time{})
 	settles, _ := b.settles(ctx)
 
 	// then an unload took 5 g more before the worker's last read
@@ -888,6 +915,11 @@ func TestSettleQueuesAnAmountHeldBack(t *testing.T) {
 	e := pending(t, b)
 	if len(e) != 2 || e[0].Body.Print == nil || e[1].Body.Print != nil || *e[1].Body.Remaining != 785 {
 		t.Fatalf("queued %+v", e)
+	}
+
+	// the later amount is as of its own read
+	if e[0].Body.At != spoolbook.Stamp(ended) || e[1].Body.At != spoolbook.Stamp(c.now()) {
+		t.Errorf("at %s and %s, now %s", e[0].Body.At, e[1].Body.At, spoolbook.Stamp(c.now()))
 	}
 }
 
@@ -902,7 +934,7 @@ func TestSettleAcceptsWhatMaterialsSaid(t *testing.T) {
 	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished})
 
 	// Materials told of 780 after the settle: the first read agrees
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, time.Time{})
 	settles, _ := b.settles(ctx)
 
 	start := c.now()
@@ -950,7 +982,7 @@ func TestOnSpoolNudgesTwinsForAnUnlinkedSpool(t *testing.T) {
 	b.NewSpool = func() { nudged++ }
 
 	for _, ev := range []SpoolEvent{{SpoolID: 9, Remaining: 100}, {SpoolID: 1, Remaining: 700}, {SpoolID: 9, Deleted: true}} {
-		if err := b.OnSpool(context.Background(), ev); err != nil {
+		if err := b.OnSpool(context.Background(), ev, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}

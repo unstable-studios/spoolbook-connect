@@ -22,7 +22,7 @@ var Types = []string{event.TypeDeviceJobStarted, event.TypeDeviceJobSettled, Typ
 
 // Handler is what the events go to (bridge.Bridge).
 type Handler interface {
-	OnSpool(ctx context.Context, ev bridge.SpoolEvent) error
+	OnSpool(ctx context.Context, ev bridge.SpoolEvent, at time.Time) error
 	OnTool(ctx context.Context, ev bridge.ToolEvent, at time.Time) error
 	// Resync reads what the stream may have missed, after it lost its place.
 	Resync(ctx context.Context) error
@@ -139,7 +139,7 @@ func (d *Dispatcher) handle(ctx context.Context, env event.Envelope) error {
 			return nil
 		}
 
-		return d.Handler.OnSpool(ctx, ev)
+		return d.Handler.OnSpool(ctx, ev, env.Time)
 
 	case TypeMaterialsTool:
 		var ev bridge.ToolEvent

@@ -212,8 +212,10 @@ func (b *Bridge) wake() {
 func round(g float64) float64 { return math.Round(g*10) / 10 }
 
 // OnSpool queues a linked spool's new amount left. A spool on a tool that is
-// printing waits for the print to settle, which sends the amount with it.
-func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
+// printing waits for the print to settle, which sends the amount with it. at
+// is when Connect saw the change, zero for now: an event read late, after this
+// module was down, still says when.
+func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error {
 	if ev.Deleted || ev.SpoolID <= 0 {
 		return nil
 	}
@@ -242,7 +244,7 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 		return nil
 	}
 
-	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, RemainingDelay); err != nil {
+	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, at, RemainingDelay); err != nil {
 		return err
 	}
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,7 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 	res, err := c.Send(context.Background(), Spool{"prusament", "pla-galaxy-black", "s1"}, Update{
 		Remaining: &remaining,
 		Print:     &Print{Print: strings.Repeat("a", 64), Tool: &tool, Date: "2026-11-19", Grams: 12.3, File: "benchy.bgcode"},
+		At:        Stamp(time.Date(2026, 11, 19, 22, 0, 0, 0, time.FixedZone("CET", 3600))),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +76,10 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 		t.Errorf("remaining = %v", got.body["remaining"])
 	}
 
+	if got.body["at"] != "2026-11-19T21:00:00.000Z" {
+		t.Errorf("at = %v", got.body["at"])
+	}
+
 	p, _ := got.body["print"].(map[string]any)
 	if p["grams"] != 12.3 || p["tool"] != 1.0 || p["file"] != "benchy.bgcode" || p["date"] != "2026-11-19" {
 		t.Errorf("print = %v", p)
@@ -84,7 +90,7 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 	}
 }
 
-func TestSendWritesToolChanges(t *testing.T) {
+func TestSendWritesOnlyWhatIsSet(t *testing.T) {
 	t.Parallel()
 
 	var bodies []string
@@ -106,11 +112,18 @@ func TestSendWritesToolChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// an amount with no time: spoolbook refuses an empty one
+	remaining := 480.5
+	if _, err := c.Send(context.Background(), spool, Update{Remaining: &remaining}); err != nil {
+		t.Fatal(err)
+	}
+
 	want := []string{
 		`{"loaded":{"printer":"xl","name":"XL","tool":0,"at":"2026-12-06T21:00:00.000Z"}}`,
 		`{"unloaded":{"printer":"xl","tool":0,"at":"2026-12-06T21:00:00.000Z"}}`,
+		`{"remaining":480.5}`,
 	}
-	if len(bodies) != 2 || bodies[0] != want[0] || bodies[1] != want[1] {
+	if !slices.Equal(bodies, want) {
 		t.Errorf("bodies = %q", bodies)
 	}
 }

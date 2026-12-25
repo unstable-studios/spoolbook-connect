@@ -200,9 +200,21 @@ func (o *Outbox) nextSeq(ctx context.Context) (int64, error) {
 	return o.seq, o.kv.Put(ctx, seqKey, []byte(strconv.FormatInt(o.seq, 10)))
 }
 
-// Remaining queues a spool's amount left, after delay. A newer one for the
-// same spool replaces an older one that hasn't gone yet.
-func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams float64, delay time.Duration) error {
+// stamp is at as an update carries it. Nothing queued happened later than
+// now, and spoolbook refuses a time ahead of its clock: none, or a later one,
+// is now.
+func (o *Outbox) stamp(at time.Time) string {
+	if now := o.now(); at.IsZero() || at.After(now) {
+		at = now
+	}
+
+	return spoolbook.Stamp(at)
+}
+
+// Remaining queues a spool's amount left, as it was at at, to go after delay.
+// A newer one for the same spool replaces an older one that hasn't gone yet,
+// its time too. at is sent as it is however late the update goes.
+func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams float64, at time.Time, delay time.Duration) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
@@ -213,7 +225,7 @@ func (o *Outbox) Remaining(ctx context.Context, spool spoolbook.Spool, grams flo
 
 	g := grams
 	e := Entry{
-		Key: remainingKey(spool), Spool: spool, Body: spoolbook.Update{Remaining: &g},
+		Key: remainingKey(spool), Spool: spool, Body: spoolbook.Update{Remaining: &g, At: o.stamp(at)},
 		Seq: seq, NotBefore: o.now().Add(delay),
 	}
 
@@ -306,9 +318,10 @@ func stampAfter(body spoolbook.Update, at string) bool {
 	return err1 == nil && err2 == nil && q.After(t)
 }
 
-// Print queues a print with the amount left after it. It supersedes a queued
-// amount left for the spool, which is older.
-func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining float64, print spoolbook.Print) error {
+// Print queues a print that finished at at, with the amount left after it. It
+// supersedes a queued amount left for the spool, which is older. at is sent as
+// it is however late the update goes.
+func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining float64, print spoolbook.Print, at time.Time) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
@@ -319,7 +332,7 @@ func (o *Outbox) Print(ctx context.Context, spool spoolbook.Spool, remaining flo
 
 	r, p := remaining, print
 	e := Entry{
-		Key: printKey(print.Print), Spool: spool, Body: spoolbook.Update{Remaining: &r, Print: &p},
+		Key: printKey(print.Print), Spool: spool, Body: spoolbook.Update{Remaining: &r, Print: &p, At: o.stamp(at)},
 		Seq: seq, NotBefore: o.now(),
 	}
 
@@ -498,6 +511,61 @@ func sortEntries(entries []Entry) {
 	slices.SortFunc(entries, func(a, b Entry) int { return cmp.Compare(a.Seq, b.Seq) })
 }
 
+// untime takes the time off what is queued in entries for spool, here and in
+// the store. They are behind an update that goes without a time, which
+// spoolbook dates as it arrives: with their own, they would look older than it
+// and their amounts would be left out.
+func (o *Outbox) untime(ctx context.Context, entries []Entry, spool spoolbook.Spool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	for i := range entries {
+		e := &entries[i]
+		if e.Spool != spool || e.Body.At == "" {
+			continue
+		}
+
+		e.Body.At = ""
+
+		// replaced meanwhile: the newer one keeps its time
+		var held Entry
+		if err := GetJSON(ctx, o.kv, e.Key, &held); err != nil || held.Seq != e.Seq {
+			continue
+		}
+
+		if err := PutJSON(ctx, o.kv, e.Key, *e); err != nil {
+			o.log.Warn("could not take the time off a queued update", "key", e.Key, "error", err)
+		}
+	}
+}
+
+// send sends entries[i]. Spoolbook answers 400 to a time ahead of its clock,
+// so an update refused with a time goes again without it: a wrong clock here
+// costs the time, not the update.
+func (o *Outbox) send(ctx context.Context, send Sender, entries []Entry, i int) (spoolbook.Result, error) {
+	e := &entries[i]
+
+	if e.Body.At != "" {
+		res, err := send.Send(ctx, e.Spool, e.Body)
+
+		var failure *spoolbook.Error
+		if !errors.As(err, &failure) || failure.Status != http.StatusBadRequest {
+			return res, err
+		}
+
+		o.log.Warn("spoolbook refused an update with its time; sending it without. Check this machine's clock",
+			"spool", e.Spool.String(), "at", e.Body.At, "error", failure.Error())
+		e.Body.At = ""
+	}
+
+	res, err := send.Send(ctx, e.Spool, e.Body)
+	if err == nil && e.Body.Remaining != nil {
+		o.untime(ctx, entries[i+1:], e.Spool)
+	}
+
+	return res, err
+}
+
 // Flush sends what is due, oldest first. A spool whose older entry isn't sent
 // yet holds its newer ones back, so an amount left never goes out of order.
 // A 429 or a paused queue stops the pass. It answers when to flush again,
@@ -535,11 +603,13 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 		}
 	}
 
-	for _, e := range entries {
+	for i := range entries {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
 
+		// not a copy: the send may take its time off, for the retry too
+		e := &entries[i]
 		if held[e.Spool] {
 			continue
 		}
@@ -551,9 +621,15 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 			continue
 		}
 
-		_, sendErr := send.Send(ctx, e.Spool, e.Body)
+		res, sendErr := o.send(ctx, send, entries, i)
 		if sendErr == nil {
-			o.done(ctx, e)
+			// taken either way: sent again, it would answer the same
+			if !res.Changed && e.Body.Remaining != nil {
+				o.log.Info("spoolbook changed nothing: it has this update, or the spool's amount was set since",
+					"spool", e.Spool.String(), "at", e.Body.At)
+			}
+
+			o.done(ctx, *e)
 
 			if paused != nil {
 				o.log.Info("spoolbook takes updates again")
@@ -574,7 +650,7 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 			// sent again, it would be refused again: say so once and drop it
 			o.log.Error("spoolbook refused an update; dropped",
 				"spool", e.Spool.String(), "status", failure.Status, "code", failure.Code, "error", failure.Error())
-			o.done(ctx, e)
+			o.done(ctx, *e)
 
 			continue
 
@@ -583,7 +659,7 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 
 		case spoolbook.Missing:
 			held[e.Spool] = true
-			soonest(o.missing(ctx, e, failure))
+			soonest(o.missing(ctx, *e, failure))
 
 			continue
 		}
@@ -594,7 +670,7 @@ func (o *Outbox) Flush(ctx context.Context, send Sender) (time.Duration, error) 
 			wait = max(wait, min(failure.RetryAfter, spoolbook.MaxRetryAfter))
 		}
 
-		at := o.retry(ctx, e, wait, sendErr)
+		at := o.retry(ctx, *e, wait, sendErr)
 		soonest(at)
 
 		if failure.Status == http.StatusTooManyRequests {

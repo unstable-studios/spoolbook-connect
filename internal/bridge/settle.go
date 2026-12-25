@@ -500,7 +500,7 @@ func (b *Bridge) recheck(ctx context.Context, job Job) {
 			continue
 		}
 
-		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}); err != nil {
+		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}, b.Now()); err != nil {
 			b.Log.Warn("could not queue a spool's amount after its print", "spool", t.SpoolID, "error", err)
 		}
 	}
@@ -568,6 +568,9 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 
 	record := s.Outcome == Finished || s.Outcome == Failed
 
+	// the amounts are as the print left them, so they carry its end, not the
+	// time of this read: up to a day later, and the spool may have been
+	// weighed in between
 	for _, q := range out {
 		if record {
 			p := spoolbook.Print{
@@ -577,11 +580,11 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 				Grams: q.grams,
 				File:  s.File,
 			}
-			if err := b.Outbox.Print(ctx, q.link.Spool, q.remaining, p); err != nil {
+			if err := b.Outbox.Print(ctx, q.link.Spool, q.remaining, p, s.Ended); err != nil {
 				return err
 			}
 		} else if q.link.Remaining == nil || *q.link.Remaining != q.remaining {
-			if err := b.Outbox.Remaining(ctx, q.link.Spool, q.remaining, 0); err != nil {
+			if err := b.Outbox.Remaining(ctx, q.link.Spool, q.remaining, s.Ended, 0); err != nil {
 				return err
 			}
 		}

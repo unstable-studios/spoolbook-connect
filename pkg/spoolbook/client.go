@@ -92,15 +92,19 @@ type Unloaded struct {
 // MaxPrinterLen is the longest printer id or name spoolbook takes.
 const MaxPrinterLen = 100
 
-// Stamp is a time as Loaded and Unloaded carry it: UTC, to the millisecond,
-// so two changes in one second keep their order.
+// Stamp is a time as Loaded, Unloaded and Update carry it: UTC, to the
+// millisecond, so two changes in one second keep their order.
 func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // Update is the request body. With both fields, Remaining is the amount left
 // and Print is history only. Loaded and Unloaded go on their own.
 type Update struct {
-	Remaining *float64  `json:"remaining,omitempty"`
-	Print     *Print    `json:"print,omitempty"`
+	Remaining *float64 `json:"remaining,omitempty"`
+	Print     *Print   `json:"print,omitempty"`
+	// At is when Remaining was so and Print finished, RFC 3339 in UTC to the
+	// millisecond (Stamp): spoolbook keeps an amount set or weighed since.
+	// Empty means as it arrives. A spoolbook from before the field ignores it.
+	At        string    `json:"at,omitempty"`
 	Loaded    *Loaded   `json:"loaded,omitempty"`
 	Unloaded  *Unloaded `json:"unloaded,omitempty"`
 	// Finished true marks the spool used up now; false brings it back.
@@ -109,8 +113,10 @@ type Update struct {
 
 // Result is what a successful write answers.
 type Result struct {
-	Revision int  `json:"revision"`
-	Changed  bool `json:"changed"`
+	Revision int `json:"revision"`
+	// Changed is false when spoolbook saved nothing: it has the update
+	// already, or the spool's amount was set after Update.At.
+	Changed bool `json:"changed"`
 }
 
 // Class says what to do with a failed write.
