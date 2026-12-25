@@ -321,7 +321,10 @@ func (b *Bridge) jobs(ctx context.Context) ([]Job, error) {
 
 		if b.Now().Sub(job.Started) > JobExpiry {
 			b.Log.Info("a print never settled; forgotten", "printer", job.DeviceID, "job", job.JobID)
-			_ = b.KV.Delete(ctx, key)
+
+			if err := b.forget(ctx, job); err != nil {
+				return nil, err
+			}
 
 			continue
 		}
@@ -357,14 +360,19 @@ func (b *Bridge) OnJobStarted(ctx context.Context, deviceID string, ev JobStarte
 		return fmt.Errorf("read the tools of %s: %w", deviceID, err)
 	}
 
-	older, err := b.KV.List(ctx, jobPrefix+deviceID+"/")
+	older, err := b.jobs(ctx)
 	if err != nil {
 		return err
 	}
 
-	for _, k := range older {
-		b.Log.Info("a print never settled; forgotten", "key", k)
-		if err := b.KV.Delete(ctx, k); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+	for _, o := range older {
+		if o.DeviceID != deviceID {
+			continue
+		}
+
+		b.Log.Info("a print never settled; forgotten", "printer", deviceID, "job", o.JobID)
+
+		if err := b.forget(ctx, o); err != nil {
 			return err
 		}
 	}

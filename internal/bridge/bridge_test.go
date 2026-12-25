@@ -1000,8 +1000,9 @@ func TestReconcileWithConnectsRecord(t *testing.T) {
 				t.Errorf("printing = %v, want %v", got, tc.printing)
 			}
 
+			// one forgotten has a last look left, which settles nothing
 			settles, _ := b.settles(ctx)
-			if (len(settles) == 1) != tc.settled {
+			if (len(settles) == 1 && !settles[0].Recorded) != tc.settled {
 				t.Fatalf("settles = %+v", settles)
 			}
 

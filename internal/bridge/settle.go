@@ -36,6 +36,15 @@ type Settle struct {
 	// Queued is when the settle arrived; GiveUpAfter counts from it.
 	Queued   time.Time `json:"queued"`
 	Attempts int       `json:"attempts,omitempty"`
+	// Recorded says the print is queued, or won't be: only the last look at
+	// its spools is left (recheck), and it holds back nothing any more.
+	Recorded bool `json:"recorded,omitempty"`
+	// AsOf dates what the last look finds and Materials never told of. It can
+	// look much later, with a spool weighed in between.
+	AsOf time.Time `json:"as_of,omitzero"`
+	// GaveUp says the print wasn't queued as Materials didn't answer: what it
+	// last told of is the newest there is.
+	GaveUp bool `json:"gave_up,omitempty"`
 }
 
 const settlePrefix = "settle/"
@@ -43,7 +52,7 @@ const settlePrefix = "settle/"
 func settleKey(deviceID, jobID string) string { return settlePrefix + deviceID + "/" + jobID }
 
 // GiveUpAfter is how long a settle keeps retrying a Materials that won't
-// answer before the print is dropped.
+// answer before the print is dropped, and then as long for the last look.
 const GiveUpAfter = 24 * time.Hour
 
 // CallTimeout is how long a call to Connect or Materials may take. Whoever
@@ -143,10 +152,8 @@ func (b *Bridge) printing(ctx context.Context, spoolID int64) (bool, error) {
 	}
 
 	for _, s := range settles {
-		for _, t := range s.Job.Tools {
-			if t.SpoolID == spoolID {
-				return true, nil
-			}
+		if !s.Recorded && holds(s.Job, spoolID) {
+			return true, nil
 		}
 	}
 
@@ -164,9 +171,14 @@ func (b *Bridge) printing(ctx context.Context, spoolID int64) (bool, error) {
 			b.Log.Warn("could not read the printer's print", "printer", job.DeviceID, "error", err)
 		} else if !open {
 			// settled from Connect's record just now: the settle sends it
-			if _, err := b.KV.Get(ctx, settleKey(job.DeviceID, job.JobID)); err == nil {
+			var s Settle
+
+			err := bridgekit.GetJSON(ctx, b.KV, settleKey(job.DeviceID, job.JobID), &s)
+			if err == nil && !s.Recorded {
 				return true, nil
-			} else if !errors.Is(err, bridgekit.ErrNotFound) {
+			}
+
+			if err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
 				return false, err
 			}
 
@@ -236,11 +248,34 @@ func (b *Bridge) reconcile(ctx context.Context, job Job) (bool, error) {
 
 	b.Log.Info("Connect no longer has this print; forgotten", "printer", job.DeviceID, "job", job.JobID)
 
-	if err := b.KV.Delete(ctx, jobKey(job.DeviceID, job.JobID)); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
-		return false, err
+	return false, b.forget(ctx, job)
+}
+
+// forget drops a print that won't settle. What its spools reported was held
+// back for that, so they get a settle's last look.
+func (b *Bridge) forget(ctx context.Context, job Job) error {
+	b.settleMu.Lock()
+	defer b.settleMu.Unlock()
+
+	key := settleKey(job.DeviceID, job.JobID)
+
+	_, err := b.KV.Get(ctx, key)
+	if errors.Is(err, bridgekit.ErrNotFound) {
+		// before the print goes: cut short between the two, it is forgotten again
+		err = bridgekit.PutJSON(ctx, b.KV, key, Settle{Job: job, Queued: b.Now(), Recorded: true, AsOf: b.Now()})
 	}
 
-	return false, nil
+	if err != nil {
+		return err
+	}
+
+	if err := b.KV.Delete(ctx, jobKey(job.DeviceID, job.JobID)); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+		return err
+	}
+
+	b.wakeSettler()
+
+	return nil
 }
 
 // startWindow is how far Connect's start of a print may be from when this
@@ -439,61 +474,58 @@ func (b *Bridge) RunSettles(ctx context.Context) {
 	}
 }
 
-// Settle works out one settled print, retrying Materials with backoff until
-// it answers or GiveUpAfter has passed, then queues its updates and removes
-// the record.
+// errSettled ends a settle another run finished.
+var errSettled = errors.New("bridge: another run finished this settle")
+
+// Settle works out one settled print and queues its updates, then looks at its
+// spools once more (recheck), each retried until it works or GiveUpAfter has
+// passed. The record stays until both are done, so a restart picks up where
+// it was.
 func (b *Bridge) Settle(ctx context.Context, s Settle) {
 	key := settleKey(s.Job.DeviceID, s.Job.JobID)
 
 	// a listing from before another run finished it: nothing to do
-	if !b.settleKept(ctx, key) {
+	if kept, err := b.settleKept(ctx, key); err != nil || !kept {
 		return
 	}
 
-	// the last look at the amounts is as of then
-	var at time.Time
-
-	for ctx.Err() == nil {
-		err := b.settle(ctx, s)
-		if err == nil {
-			break
-		}
-
-		if ctx.Err() != nil {
+	if !s.Recorded {
+		err := b.retry(ctx, key, &s, "settle a print", func() error { return b.settle(ctx, s) })
+		if errors.Is(err, errSettled) || ctx.Err() != nil {
 			return
 		}
 
-		s.Attempts++
-		if b.Now().Sub(s.Queued) >= GiveUpAfter {
+		s.Recorded, s.AsOf, s.Queued, s.Attempts = true, b.Now(), b.Now(), 0
+
+		if err != nil {
 			b.Log.Error("could not read Materials for a day; print not recorded",
 				"printer", s.Job.DeviceID, "job", s.Job.JobID, "error", err)
 
 			// no telling what the day changed: as the print left them
-			at = s.Ended
+			s.AsOf, s.GaveUp = s.Ended, true
+		}
+	}
 
-			break
+	stored := false
+	err := b.retry(ctx, key, &s, "look at a print's spools again", func() error {
+		// first: while the print isn't recorded, it holds its spools back
+		if !stored {
+			if err := b.recorded(ctx, key, s); err != nil {
+				return err
+			}
+
+			stored = true
 		}
 
-		wait := min(bridgekit.Backoff(s.Attempts)/3, 5*time.Minute)
-		if s.Attempts == 1 || s.Attempts%10 == 0 {
-			b.Log.Warn("could not settle a print; will retry",
-				"printer", s.Job.DeviceID, "job", s.Job.JobID, "attempt", s.Attempts, "error", err)
-		}
+		return b.recheck(ctx, s)
+	})
+	if errors.Is(err, errSettled) || ctx.Err() != nil {
+		return
+	}
 
-		b.settleMu.Lock()
-		kept := b.settleKept(ctx, key)
-		if kept {
-			_ = bridgekit.PutJSON(ctx, b.KV, key, s)
-		}
-		b.settleMu.Unlock()
-
-		if !kept {
-			return
-		}
-
-		if b.Sleep(ctx, wait) != nil {
-			return
-		}
+	if err != nil {
+		b.Log.Error("could not look at a print's spools again for a day; an amount held back goes with their next change",
+			"printer", s.Job.DeviceID, "job", s.Job.JobID, "error", err)
 	}
 
 	b.settleMu.Lock()
@@ -502,34 +534,120 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 	}
 	b.settleMu.Unlock()
 
-	b.recheck(ctx, s.Job, at)
 	b.wake()
 }
 
-func (b *Bridge) settleKept(ctx context.Context, key string) bool {
-	_, err := b.KV.Get(ctx, key)
-
-	return err == nil
-}
-
-// recheck reads each linked spool of a settled print once more: an amount
-// left reported while it settled was held back, and goes now if it moved, as
-// of when it was reported, else at. at is zero, for now, unless the settle
-// gave up: nothing was queued then, so with Materials still down the last
-// amount it told of goes.
-func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
-	for _, t := range job.Tools {
-		if _, err := b.Links.Get(ctx, t.SpoolID); err != nil {
-			continue
+// retry runs do until it works, with backoff, keeping the tries in the record.
+// It answers do's error once GiveUpAfter has passed since s.Queued, errSettled
+// when the record is gone, and ctx's error when that ends.
+func (b *Bridge) retry(ctx context.Context, key string, s *Settle, what string, do func() error) error {
+	for {
+		err := do()
+		if err == nil {
+			return nil
 		}
 
-		if err := b.recheckSpool(ctx, t.SpoolID, at); err != nil {
-			b.Log.Warn("could not queue a spool's amount after its print", "spool", t.SpoolID, "error", err)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		s.Attempts++
+		if b.Now().Sub(s.Queued) >= GiveUpAfter {
+			return err
+		}
+
+		wait := min(bridgekit.Backoff(s.Attempts)/3, 5*time.Minute)
+		if s.Attempts == 1 || s.Attempts%10 == 0 {
+			b.Log.Warn("could not "+what+"; will retry",
+				"printer", s.Job.DeviceID, "job", s.Job.JobID, "attempt", s.Attempts, "error", err)
+		}
+
+		b.settleMu.Lock()
+		kept, err := b.settleKept(ctx, key)
+		if kept {
+			_ = bridgekit.PutJSON(ctx, b.KV, key, *s)
+		}
+		b.settleMu.Unlock()
+
+		if err == nil && !kept {
+			return errSettled
+		}
+
+		if err := b.Sleep(ctx, wait); err != nil {
+			return err
 		}
 	}
 }
 
-func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) error {
+// settleKept says whether a settle's record is still there.
+func (b *Bridge) settleKept(ctx context.Context, key string) (bool, error) {
+	_, err := b.KV.Get(ctx, key)
+	if errors.Is(err, bridgekit.ErrNotFound) {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+// recorded keeps that a settle's print is recorded. The print's own record is
+// gone by then, unless the store failed between storing the settle and removing
+// it: left there, it would settle again.
+func (b *Bridge) recorded(ctx context.Context, key string, s Settle) error {
+	b.settleMu.Lock()
+	defer b.settleMu.Unlock()
+
+	if err := bridgekit.PutJSON(ctx, b.KV, key, s); err != nil {
+		return err
+	}
+
+	var job Job
+
+	started := jobKey(s.Job.DeviceID, s.Job.JobID)
+	switch err := bridgekit.GetJSON(ctx, b.KV, started, &job); {
+	case errors.Is(err, bridgekit.ErrNotFound), errors.Is(err, bridgekit.ErrUnreadable):
+		return nil
+	case err != nil:
+		return err
+	case !job.Started.Equal(s.Job.Started):
+		// a later print with the same id
+		return nil
+	}
+
+	if err := b.KV.Delete(ctx, started); err != nil && !errors.Is(err, bridgekit.ErrNotFound) {
+		return err
+	}
+
+	return nil
+}
+
+// recheck reads each linked spool of a settled print once more: an amount
+// left reported while it settled was held back, and goes now if it moved, as
+// of when it was reported, else s.AsOf. If the settle gave up, nothing was
+// queued, so with Materials still down the last amount it told of goes. An
+// error is for a spool that has to be looked at again; the others are done,
+// and another look finds nothing new.
+func (b *Bridge) recheck(ctx context.Context, s Settle) error {
+	var errs []error
+
+	for _, t := range s.Job.Tools {
+		_, err := b.Links.Get(ctx, t.SpoolID)
+		if errors.Is(err, bridgekit.ErrNotFound) {
+			continue
+		}
+
+		if err == nil {
+			err = b.recheckSpool(ctx, t.SpoolID, s)
+		}
+
+		if err != nil {
+			errs = append(errs, fmt.Errorf("spool %d: %w", t.SpoolID, err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, s Settle) error {
 	before, ok := b.seen(spoolID)
 
 	spool, err := b.Materials.Spool(ctx, spoolID)
@@ -539,11 +657,11 @@ func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) 
 
 	remaining := round(max(spool.Remaining, 0))
 	if err != nil {
-		b.Log.Warn("could not read a spool after its print", "spool", spoolID, "error", err)
-
-		if at.IsZero() || !ok {
-			return nil
+		if !s.GaveUp || !ok {
+			return err
 		}
+
+		b.Log.Warn("could not read a spool after its print", "spool", spoolID, "error", err)
 
 		remaining = before.remaining
 	}
@@ -557,12 +675,9 @@ func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) 
 		return nil
 	}
 
+	at := s.AsOf
 	if ok && told.remaining == remaining {
 		at = told.changed
-	}
-
-	if at.IsZero() {
-		at = b.Now()
 	}
 
 	return b.queue(ctx, spoolID, remaining, at)

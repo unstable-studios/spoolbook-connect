@@ -37,8 +37,10 @@ your Spoolbook library:
   (`device.jobs`) whenever that spool reports, and every 5 minutes: if
   Connect's last print is this one and it ended, the print is recorded from
   that record; if the printer has another print or none, it is forgotten. It
-  is also forgotten when the printer starts another print or its spool
-  leaves the tool. If Connect can't be asked, the bound is 48 hours.
+  is also forgotten when the printer starts another print. If Connect can't be
+  asked, the bound is 48 hours. The linked spools of a forgotten print are
+  read once more, so an amount held back for it still goes. A spool that has
+  left its tool isn't held back.
 
 - **Twins.** Every spool gets a twin on the other side: a Spoolbook spool
   gets a Materials spool, and a Materials spool, a printer's tagged one
@@ -81,7 +83,8 @@ or 2 minutes have to pass. Materials reports once per whole gram, so a print
 that took under a gram waits the 2 minutes. If Materials doesn't answer, it
 retries with backoff for up to 24 hours, then drops the print and logs it.
 Once a print is settled, each linked spool is read once more, and an amount
-left that was held back while it settled goes out.
+left that was held back while it settled goes out. If Materials doesn't answer
+that read, it is tried again for up to 24 hours, also after a restart.
 
 A settle stuck in that backoff reads the weights only once Materials
 answers. If the printer has started another print by then, the grams can

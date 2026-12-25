@@ -56,8 +56,9 @@ func (s *silent) Jobs(ctx context.Context, _ string) (current, last *DeviceJob, 
 	return s.current, nil, nil
 }
 
-// setupSilent is a bridge with spool 1 on printer p1's tool 0, in print j1.
-func setupSilent(t *testing.T) (*Bridge, *silent, *clock) {
+// setupSilent is a bridge with spool 1 on printer p1's tool 0, and more, in
+// print j1.
+func setupSilent(t *testing.T, more ...Tool) (*Bridge, *silent, *clock) {
 	t.Helper()
 
 	b, m, c, _ := setup(t)
@@ -65,6 +66,7 @@ func setupSilent(t *testing.T) (*Bridge, *silent, *clock) {
 	s := &silent{fakeMaterials: m, current: &DeviceJob{ID: "j1", Started: started}, asked: map[string]int{}}
 	b.Materials, b.Devices = s, s
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	m.tools["p1"] = append(m.tools["p1"], more...)
 
 	if err := b.OnJobStarted(t.Context(), "p1", JobStarted{JobID: "j1", Started: started}); err != nil {
 		t.Fatal(err)
