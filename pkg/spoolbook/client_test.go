@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,20 +46,22 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 		got.auth, got.ctype = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &got.body)
-		_, _ = w.Write([]byte(`{"spool":{},"revision":7,"changed":true}`))
+		_, _ = w.Write([]byte(`{"spool":{"id":"s1","remaining":470,"remaining_at":"2026-11-19T21:30:00.5Z"},"revision":7,"changed":true}`))
 	})
 
 	remaining := 480.5
 	tool := 1
 	res, err := c.Send(context.Background(), Spool{"prusament", "pla-galaxy-black", "s1"}, Update{
 		Remaining: &remaining,
-		Print:     &Print{Print: strings.Repeat("a", 64), Tool: &tool, Date: "2026-11-19", Grams: 12.3, File: "benchy.bgcode"},
+		Print:     &Print{Print: strings.Repeat("a", 64), Tool: &tool, Date: "2026-11-19", Grams: 12.3, File: "benchy.bgcode", At: "2026-11-19T20:59:00.000Z"},
+		At:        Stamp(time.Date(2026, 11, 19, 22, 0, 0, 0, time.FixedZone("CET", 3600))),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if res.Revision != 7 || !res.Changed {
+	if res.Revision != 7 || !res.Changed || res.Spool.Remaining == nil || *res.Spool.Remaining != 470 ||
+		res.Spool.RemainingAt != "2026-11-19T21:30:00.5Z" {
 		t.Errorf("result = %+v", res)
 	}
 
@@ -74,8 +77,12 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 		t.Errorf("remaining = %v", got.body["remaining"])
 	}
 
+	if got.body["at"] != "2026-11-19T21:00:00.000Z" {
+		t.Errorf("at = %v", got.body["at"])
+	}
+
 	p, _ := got.body["print"].(map[string]any)
-	if p["grams"] != 12.3 || p["tool"] != 1.0 || p["file"] != "benchy.bgcode" || p["date"] != "2026-11-19" {
+	if p["grams"] != 12.3 || p["tool"] != 1.0 || p["file"] != "benchy.bgcode" || p["date"] != "2026-11-19" || p["at"] != "2026-11-19T20:59:00.000Z" {
 		t.Errorf("print = %v", p)
 	}
 
@@ -84,7 +91,7 @@ func TestSendWritesTheRequestSpoolbookExpects(t *testing.T) {
 	}
 }
 
-func TestSendWritesToolChanges(t *testing.T) {
+func TestSendWritesOnlyWhatIsSet(t *testing.T) {
 	t.Parallel()
 
 	var bodies []string
@@ -106,12 +113,35 @@ func TestSendWritesToolChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// an amount and print with no time: spoolbook refuses an empty one
+	remaining := 480.5
+	if _, err := c.Send(context.Background(), spool, Update{Remaining: &remaining, Print: &Print{Print: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+
 	want := []string{
 		`{"loaded":{"printer":"xl","name":"XL","tool":0,"at":"2026-12-06T21:00:00.000Z"}}`,
 		`{"unloaded":{"printer":"xl","tool":0,"at":"2026-12-06T21:00:00.000Z"}}`,
+		`{"remaining":480.5,"print":{"print":"a","grams":0}}`,
 	}
-	if len(bodies) != 2 || bodies[0] != want[0] || bodies[1] != want[1] {
+	if !slices.Equal(bodies, want) {
 		t.Errorf("bodies = %q", bodies)
+	}
+}
+
+// A spool with years of prints answers all of them.
+func TestSendReadsALongHistory(t *testing.T) {
+	t.Parallel()
+
+	prints := strings.Repeat(`{"print":"`+strings.Repeat("a", 64)+`","grams":12.3,"at":"2026-11-19T20:59:00.000Z"},`, 2000)
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"spool":{"prints":[` + strings.TrimSuffix(prints, ",") + `],"remaining":470},"revision":7,"changed":true}`))
+	})
+
+	remaining := 470.0
+	res, err := c.Send(context.Background(), Spool{"prusament", "pla", "s1"}, Update{Remaining: &remaining})
+	if err != nil || res.Spool.Remaining == nil || *res.Spool.Remaining != 470 {
+		t.Fatalf("%+v, %v", res, err)
 	}
 }
 

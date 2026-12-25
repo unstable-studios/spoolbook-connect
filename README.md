@@ -61,6 +61,15 @@ Delivery). Each print has a fixed id (SHA-256 of the printer, job, the job's
 start time and tool), so a retry or a replayed event never counts a print
 twice, and a job number a printer reuses after a reset is a new print.
 
+Each amount says since when the spool had it, and each print when it ended
+(`at` and `print.at`). Both stay the same however long the update waits.
+Spoolbook 0.1.95 and later use them, so an amount that arrives late doesn't
+replace one set or weighed in Spoolbook since; an older Spoolbook ignores them.
+The amount after a print is dated by the print's end, or by Materials' own
+event where that told of the same amount later. A new Spoolbook spool's amount
+is dated by when Materials was read for it, and one Materials told of since
+goes once the spool is linked.
+
 **Grams and timing.** A settled print is handed to a worker, so the event
 stream never waits on it, and it is kept in the store until its updates are
 queued (a restart picks it up again). The worker reads the tools every 10 s
@@ -76,12 +85,12 @@ left that was held back while it settled goes out.
 
 A settle stuck in that backoff reads the weights only once Materials
 answers. If the printer has started another print by then, the grams can
-include some of that print's filament. The amount left is still right. What is left of
-that race: filament Materials counts more than 2 minutes after the print
+include some of that print's filament. The amount left is still Materials' own.
+What is left of that race: filament Materials counts more than 2 minutes after the print
 settled, or a purge or unload in that window, lands in the next amount left
-rather than in the print's grams. Either way Spoolbook's amount left ends up
-right; only how the grams are split between the print and the spool's other
-use can be off.
+rather than in the print's grams. Either way Spoolbook ends up with Materials'
+amount left, unless the spool was weighed or its amount set there since; only
+how the grams are split between the print and the spool's other use can be off.
 
 Design: [Spoolbook's spike](https://github.com/unstable-studios/spoolbook/blob/main/docs/spikes/prusa-connect-local.md),
 issue unstable-studios/spoolbook#239.
@@ -267,6 +276,12 @@ a rollback costs:
 - After you upgrade again, a dropped amount goes again only once the weight
   changes: the link still holds the amount last queued before the rollback.
 
+Rolling back to 0.3.8 or an older 0.3.x drops nothing: it sends what is queued
+without the times, so Spoolbook dates each as it arrives. An update queued by
+0.3.8 or older has no time and goes without one after the upgrade. A later
+amount for the same spool from before that one arrived is sent with the time it
+arrived: with its own it would look older, and Spoolbook would leave it out.
+
 ## Delivery
 
 - Retries with backoff (30 s doubling to 1 h) on 5xx, 409 (a conflict, or a
@@ -283,7 +298,15 @@ a rollback costs:
 - On 404 (no such spool, perhaps linked before it was made in Spoolbook),
   that spool's updates are kept and tried every 1 to 6 hours. After 7 days
   they are dropped and logged.
-- Gives up on 400, 413 and 422, logging each once: the update doesn't fit.
+- Gives up on 400, 413 and 422, logging each once: the update doesn't fit. An
+  amount or a print refused with a 400 is first sent again without its time:
+  Spoolbook refuses one more than 5 minutes ahead of its clock. A new spool
+  Spoolbook calls invalid is sent again the same way.
+- Spoolbook answers 200 and keeps its own amount when the spool was weighed or
+  its amount set since. That is logged and not sent again.
+- The times are this machine's clock, in UTC. If it runs behind, Spoolbook
+  can take a new amount for one from before the spool was last weighed, and
+  leave it out. Keep the clock synced (NTP).
 - A queued record that can't be read is moved aside to `bad/` in the store
   and logged; the rest still goes.
 - A spool's updates go in order: a newer amount left waits behind an older

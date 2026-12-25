@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,6 +113,10 @@ type Runner struct {
 	Finish func(ctx context.Context, spool spoolbook.Spool) error
 	// Relinked runs after a link is made, as the link routes do.
 	Relinked func(ctx context.Context, materialsSpool int64, before *bridgekit.Link) error
+	// Made runs after a spoolbook twin is made and linked, with when the
+	// amount it was made with was so, zero for one an earlier run made: the
+	// amount may have moved before the link was there to send it. Optional.
+	Made func(ctx context.Context, materialsSpool int64, at time.Time) error
 	// GTIN answers a catalogue package's GTIN, read through Materials'
 	// catalogue; nil skips that rung.
 	GTIN func(ctx context.Context, material, pkg string) string
@@ -236,6 +241,11 @@ func parsePath(path string) (spoolbook.Spool, error) {
 }
 
 func (r *Runner) link(ctx context.Context, id int64, path string) error {
+	return r.linkWith(ctx, id, path, nil)
+}
+
+// linkWith links a spool to one that has remaining already, nil for not known.
+func (r *Runner) linkWith(ctx context.Context, id int64, path string, remaining *float64) error {
 	s, err := parsePath(path)
 	if err != nil {
 		return err
@@ -246,7 +256,7 @@ func (r *Runner) link(ctx context.Context, id int64, path string) error {
 		before = &l
 	}
 
-	if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: id, Spool: s}); err != nil {
+	if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: id, Spool: s, Remaining: remaining}); err != nil {
 		return fmt.Errorf("link %d to %s: %w", id, path, err)
 	}
 
@@ -275,7 +285,7 @@ func (r *Runner) addToMaterials(ctx context.Context, a Action, stock []MSpool) e
 	case err == nil:
 		if stock == nil {
 			var err error
-			if stock, err = r.Materials.Stock(ctx); err != nil {
+			if stock, err = r.stock(ctx); err != nil {
 				return err
 			}
 		}
@@ -427,13 +437,29 @@ func (r *Runner) Follow(ctx context.Context, moved []spoolbook.Move) error {
 			continue
 		}
 
-		l.Spool = s
-		if err := r.Links.Put(ctx, bridgekit.Link{OutsideSpool: l.OutsideSpool, Spool: s}); err != nil {
+		if err := r.Links.Move(ctx, l.OutsideSpool, l.Spool, s); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// stock reads Materials' spools, each with when it was read.
+func (r *Runner) stock(ctx context.Context) ([]MSpool, error) {
+	read := r.now()
+
+	spools, err := r.Materials.Stock(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	spools = slices.Clone(spools)
+	for i := range spools {
+		spools[i].Read = read
+	}
+
+	return spools, nil
 }
 
 // Input reads what a plan is made from: the stock, the links and the picks.
@@ -442,7 +468,7 @@ func (r *Runner) Input(ctx context.Context, lib spoolbook.Library) (Input, error
 		return Input{}, err
 	}
 
-	stock, err := r.Materials.Stock(ctx)
+	stock, err := r.stock(ctx)
 	if err != nil {
 		return Input{}, err
 	}
@@ -660,7 +686,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 
 	if stock == nil {
 		var err error
-		if stock, err = r.Materials.Stock(ctx); err != nil {
+		if stock, err = r.stock(ctx); err != nil {
 			for _, a := range actions {
 				fail(a, err.Error())
 			}
@@ -702,7 +728,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 		return rep
 	}
 
-	res, err := sb.Create(ctx, send)
+	res, err := r.create(ctx, sb, send)
 	if err != nil {
 		for _, a := range sent {
 			if spoolbook.InsufficientScope(err) {
@@ -730,7 +756,7 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 		case c.Error != nil:
 			fail(a, c.Error.Title)
 		default:
-			if err := r.link(ctx, a.Materials, c.Path); err != nil {
+			if err := r.linkMade(ctx, byID[a.Materials], c); err != nil {
 				fail(a, err.Error())
 			} else {
 				rep.Done++
@@ -741,9 +767,91 @@ func (r *Runner) addToSpoolbook(ctx context.Context, actions []Action, stock []M
 	return rep
 }
 
+// create sends new spools. Spoolbook refuses one whose time is ahead of its
+// clock, so those it calls invalid go again without: a wrong clock here costs
+// the time, not the spool.
+func (r *Runner) create(ctx context.Context, sb Spoolbook, spools []spoolbook.CreateSpool) (spoolbook.CreateResult, error) {
+	res, err := sb.Create(ctx, spools)
+	if err != nil {
+		return res, err
+	}
+
+	invalid := map[string]bool{}
+	for _, c := range res.Spools {
+		if c.Error != nil && c.Error.Code == spoolbook.CreateInvalid {
+			invalid[c.Key] = true
+		}
+	}
+
+	var again []spoolbook.CreateSpool
+	for _, c := range spools {
+		if invalid[c.Key] && c.At != "" {
+			c.At = ""
+			again = append(again, c)
+		}
+	}
+
+	if len(again) == 0 {
+		return res, nil
+	}
+
+	second, err := sb.Create(ctx, again)
+	if err != nil {
+		// the others were made: these fail with their first answer, and the
+		// next run sends them again
+		r.log().Warn("could not add spools again without their time", "spools", len(again), "error", err)
+		return res, nil
+	}
+
+	r.log().Warn("spoolbook refused new spools as invalid; sent again without their time. If they went through, check this machine's clock",
+		"spools", len(again))
+
+	answers := map[string]spoolbook.Created{}
+	for _, c := range second.Spools {
+		answers[c.Key] = c
+	}
+
+	for i, c := range res.Spools {
+		if a, ok := answers[c.Key]; ok {
+			res.Spools[i] = a
+		}
+	}
+
+	res.Revision = second.Revision
+
+	return res, nil
+}
+
+// linkMade links a spool to the twin made for it. One not created now is from
+// a run whose answer was lost, with the amount of then.
+func (r *Runner) linkMade(ctx context.Context, m MSpool, made spoolbook.Created) error {
+	var (
+		sent *float64
+		at   time.Time
+	)
+
+	if made.Created {
+		// to a tenth of a gram, as the bridge compares it
+		left := math.Round(max(m.Remaining, 0)*10) / 10
+		sent, at = &left, m.Read
+	}
+
+	if err := r.linkWith(ctx, m.ID, made.Path, sent); err != nil {
+		return err
+	}
+
+	if r.Made != nil {
+		if err := r.Made(ctx, m.ID, at); err != nil {
+			r.log().Warn("could not queue what a new twin's spool has left now", "spool", m.ID, "error", err)
+		}
+	}
+
+	return nil
+}
+
 // createOf is what spoolbook's create gets for a Materials spool: keyed by
-// its uuid, with what is left and, for a printer's spool, its tag. False for
-// a spool with no uuid.
+// its uuid, with what was left when the stock was read and, for a printer's
+// spool, its tag. False for a spool with no uuid.
 func createOf(m MSpool, target spoolbook.CreateTarget) (spoolbook.CreateSpool, bool) {
 	if m.UUID == "" {
 		return spoolbook.CreateSpool{}, false
@@ -751,6 +859,10 @@ func createOf(m MSpool, target spoolbook.CreateTarget) (spoolbook.CreateSpool, b
 
 	left := m.Remaining
 	c := spoolbook.CreateSpool{Key: CreateKey(m.UUID), Target: target, Remaining: &left}
+	if !m.Read.IsZero() {
+		c.At = spoolbook.Stamp(m.Read)
+	}
+
 	if m.Source == "printer" {
 		c.Tag = m.UUID
 	}
@@ -770,7 +882,7 @@ func CreateKey(uuid string) string { return "materials/" + uuid }
 func (r *Runner) merge(ctx context.Context, a Action, stock []MSpool) error {
 	if stock == nil {
 		var err error
-		if stock, err = r.Materials.Stock(ctx); err != nil {
+		if stock, err = r.stock(ctx); err != nil {
 			return err
 		}
 	}
@@ -811,7 +923,7 @@ func (r *Runner) merge(ctx context.Context, a Action, stock []MSpool) error {
 func (r *Runner) replace(ctx context.Context, a Action, stock []MSpool) error {
 	if stock == nil {
 		var err error
-		if stock, err = r.Materials.Stock(ctx); err != nil {
+		if stock, err = r.stock(ctx); err != nil {
 			return err
 		}
 	}
@@ -950,7 +1062,7 @@ func (r *Runner) Create(ctx context.Context, lib spoolbook.Library, id int64) (s
 		return "", ErrNotFree
 	}
 
-	res, err := sb.Create(ctx, []spoolbook.CreateSpool{c})
+	res, err := r.create(ctx, sb, []spoolbook.CreateSpool{c})
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNoSpoolbook, err)
 	}
@@ -963,7 +1075,7 @@ func (r *Runner) Create(ctx context.Context, lib spoolbook.Library, id int64) (s
 			return "", &CreateError{Reason: made.Error.Title}
 		}
 
-		if err := r.link(ctx, id, made.Path); err != nil {
+		if err := r.linkMade(ctx, m, made); err != nil {
 			return made.Path, &LinkError{Path: made.Path, Err: err}
 		}
 

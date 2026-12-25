@@ -118,7 +118,7 @@ func Belongs(ctx context.Context, kv KV, library string, extra ...string) error 
 	case err == nil && string(raw) == library:
 		return nil
 	case err == nil:
-		for _, prefix := range append([]string{linkPrefix, outboxPrefix, badPrefix}, extra...) {
+		for _, prefix := range append([]string{linkPrefix, outboxPrefix, untimedPrefix, badPrefix}, extra...) {
 			keys, err := kv.List(ctx, prefix)
 			if err != nil {
 				return err

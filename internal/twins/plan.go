@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/unstable-studios/spoolbook-connect/internal/match"
 	"github.com/unstable-studios/spoolbook-connect/pkg/spoolbook"
@@ -23,6 +24,9 @@ type MSpool struct {
 	// archive or merge it until it comes off.
 	OnTool     bool
 	LocationID *int64
+	// Read is from just before Materials was asked, so Remaining is no older;
+	// zero for not known.
+	Read time.Time
 }
 
 // Kind is what an action does.

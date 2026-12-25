@@ -127,6 +127,7 @@ func run() error {
 	runner := &twins.Runner{
 		KV: kv, Links: b.Links, Materials: materials, Relinked: b.Relinked, GTIN: materials.GTIN, Log: log,
 	}
+	runner.Made = b.Made
 	b.NewSpool = poke
 	routes.Twins, routes.Background = runner, ctx
 	runner.Finish = func(ctx context.Context, s spoolbook.Spool) error {

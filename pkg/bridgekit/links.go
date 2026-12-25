@@ -54,8 +54,8 @@ func (l *Links) Get(ctx context.Context, id int64) (Link, error) {
 	return link, err
 }
 
-// Put adds or replaces a link. Replacing one forgets what was last queued, so
-// the next weight is sent.
+// Put adds or replaces a link. Its Remaining is what the spoolbook spool has
+// already; nil sends the next weight, whatever was queued for the link before.
 func (l *Links) Put(ctx context.Context, link Link) error {
 	if link.OutsideSpool <= 0 {
 		return fmt.Errorf("a link needs a %s id above 0", l.outside)
@@ -65,12 +65,35 @@ func (l *Links) Put(ctx context.Context, link Link) error {
 		return err
 	}
 
-	link.Remaining = nil
-
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	return PutJSON(ctx, l.kv, linkKey(link.OutsideSpool), link)
+}
+
+// Move points a link at where its spoolbook spool is now, and keeps what was
+// last queued: it is the same spool. It writes nothing if the link was removed
+// or no longer names from.
+func (l *Links) Move(ctx context.Context, id int64, from, to spoolbook.Spool) error {
+	if err := to.Validate(); err != nil {
+		return err
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	link, err := l.Get(ctx, id)
+	if errors.Is(err, ErrNotFound) || (err == nil && link.Spool != from) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	link.Spool = to
+
+	return PutJSON(ctx, l.kv, linkKey(id), link)
 }
 
 // Noted records what was last queued for a link. It reads the link again, and

@@ -34,8 +34,11 @@ type fakeMaterials struct {
 	readings [][]Tool
 	spools   map[int64]MaterialsSpool
 	calls    int
-	// fail fails the next calls to Tools
-	fail int
+	// fail fails the next calls to Tools, failSpool every one to Spool
+	fail      int
+	failSpool bool
+	// onSpool runs once, at the next call to Spool
+	onSpool func()
 	// onTools runs once, at the next call to Tools
 	onTools func()
 }
@@ -63,6 +66,15 @@ func (m *fakeMaterials) Tools(_ context.Context, device string) ([]Tool, error) 
 }
 
 func (m *fakeMaterials) Spool(_ context.Context, n int64) (MaterialsSpool, error) {
+	if m.onSpool != nil {
+		m.onSpool()
+		m.onSpool = nil
+	}
+
+	if m.failSpool {
+		return MaterialsSpool{}, errors.New("materials down")
+	}
+
 	s, ok := m.spools[n]
 	if !ok {
 		return MaterialsSpool{}, bridgekit.ErrNotFound
@@ -214,7 +226,7 @@ func TestOnSpool(t *testing.T) {
 			}
 
 			for _, ev := range tc.events {
-				if err := b.OnSpool(ctx, ev); err != nil {
+				if err := b.OnSpool(ctx, ev, time.Time{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -231,6 +243,24 @@ func TestOnSpool(t *testing.T) {
 				t.Errorf("queued %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestOnSpoolSendsWhenTheAmountChanged(t *testing.T) {
+	t.Parallel()
+
+	b, _, c, _ := setup(t)
+	ctx := context.Background()
+
+	// read after three hours down, in another zone
+	at := c.now().Add(-3 * time.Hour).In(time.FixedZone("CET", 3600))
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 800}, at)
+	// an event with no time
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 2, Remaining: 300}, time.Time{})
+
+	e := pending(t, b)
+	if len(e) != 2 || e[0].Body.At != "2026-11-19T07:00:00.000Z" || e[1].Body.At != "2026-11-19T10:00:00.000Z" {
+		t.Fatalf("queued %+v", e)
 	}
 }
 
@@ -357,7 +387,7 @@ func TestPrints(t *testing.T) {
 			// spool events while printing wait for the print
 			for _, tool := range tc.end {
 				if tool.SpoolID != nil {
-					if err := b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining}); err != nil {
+					if err := b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining}, time.Time{}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -367,7 +397,8 @@ func TestPrints(t *testing.T) {
 			c.advance(time.Hour)
 			b = newBridge(kv, m, c)
 			m.tools["p1"], m.spools = tc.end, tc.spools
-			ended := time.Date(2026, 11, 19, 11, 0, 0, 0, time.UTC)
+			// a while before it settles here, in another zone
+			ended := time.Date(2026, 11, 19, 11, 45, 0, 0, time.FixedZone("CET", 3600))
 			if err := settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: tc.outcome, Ended: ended}); err != nil {
 				t.Fatal(err)
 			}
@@ -385,6 +416,16 @@ func TestPrints(t *testing.T) {
 					}
 				}
 				got = append(got, q)
+
+				// the print's end, however late it settled; an amount that
+				// went on its own while it printed has its own
+				at := "2026-11-19T10:45:00.000Z"
+				if tc.spools != nil && e.Body.Print == nil {
+					at = "2026-11-19T10:00:00.000Z"
+				}
+				if e.Body.At != at || (e.Body.Print != nil && e.Body.Print.At != at) {
+					t.Errorf("at = %q, print %+v, want %q", e.Body.At, e.Body.Print, at)
+				}
 			}
 
 			if len(got) != len(tc.want) {
@@ -405,7 +446,7 @@ func TestPrints(t *testing.T) {
 			before := len(pending(t, b))
 			for _, tool := range tc.end {
 				if tool.SpoolID != nil {
-					_ = b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining})
+					_ = b.OnSpool(ctx, SpoolEvent{SpoolID: *tool.SpoolID, Remaining: tool.Remaining}, time.Time{})
 				}
 			}
 			if tc.spools == nil && len(pending(t, b)) != before {
@@ -468,7 +509,7 @@ func TestPrintSupersedesAQueuedAmount(t *testing.T) {
 
 	b, m, _, _ := setup(t)
 	ctx := context.Background()
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 820})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 820}, time.Time{})
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 780}}
@@ -512,7 +553,7 @@ func TestStaleJobsDoNotBlockASpool(t *testing.T) {
 
 			tc.then(b, m, c)
 
-			if err := b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 650}); err != nil {
+			if err := b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 650}, time.Time{}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -654,6 +695,180 @@ func TestSettleGivesUpAfterADay(t *testing.T) {
 	}
 }
 
+// The day may have held a weighing: an amount read after it doesn't say it is
+// newer than that.
+func TestAmountAfterGivingUpIsAsOfThePrint(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+
+	ended := c.now()
+	m.fail = 1 << 30
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+
+	e := pending(t, b)
+	if len(e) != 1 || e[0].Body.Print != nil || *e[0].Body.Remaining != 780 || e[0].Body.At != spoolbook.Stamp(ended) {
+		t.Fatalf("queued %+v", e)
+	}
+}
+
+// Unless Materials told of it, which says when, and is enough while Materials
+// is still down.
+func TestHeldBackAmountAfterGivingUpKeepsItsTime(t *testing.T) {
+	t.Parallel()
+
+	for _, down := range []bool{false, true} {
+		b, m, c, _ := setup(t)
+		ctx := context.Background()
+		m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+		_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+		m.spools[1] = MaterialsSpool{ID: 1, Remaining: 780}
+
+		ended, changed := c.now(), c.now().Add(2*time.Hour)
+		m.fail, m.failSpool = 1<<30, down
+		_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+		c.advance(3 * time.Hour)
+		_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, changed)
+
+		settles, _ := b.settles(ctx)
+		b.Settle(ctx, settles[0])
+
+		e := pending(t, b)
+		if len(e) != 1 || *e[0].Body.Remaining != 780 || e[0].Body.At != spoolbook.Stamp(changed) {
+			t.Fatalf("spools down %v: queued %+v", down, e)
+		}
+	}
+}
+
+// A settle that worked queued the newest amount: an older one told of doesn't
+// go after it because the last look failed.
+func TestFailedLastLookSendsNothingOlder(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 795}, c.now())
+	c.advance(time.Hour)
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 780}}
+	m.failSpool = true
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: Cancelled, Ended: c.now()})
+
+	if e := pending(t, b); len(e) != 1 || *e[0].Body.Remaining != 780 {
+		t.Fatalf("queued %+v", e)
+	}
+}
+
+// overlapKV runs overlap once, as a link is read.
+type overlapKV struct {
+	bridgekit.KV
+	overlap func()
+}
+
+func (k *overlapKV) Get(ctx context.Context, key string) ([]byte, error) {
+	if run := k.overlap; run != nil && strings.HasPrefix(key, "link/") {
+		k.overlap = nil
+		run()
+	}
+
+	return k.KV.Get(ctx, key)
+}
+
+// An event comes in while Made queues what was told before the link: the
+// event's newer amount is what stays queued and noted. Made is no new report.
+func TestMadeDoesNotGoOverANewerEvent(t *testing.T) {
+	t.Parallel()
+
+	c := newClock()
+	kv := &overlapKV{KV: bridgekit.NewMemKV()}
+	b := newBridge(kv, &fakeMaterials{}, c)
+	ctx := context.Background()
+	read := c.now()
+	c.advance(time.Minute)
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, c.now())
+	_ = b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("s1")})
+	before, _ := b.seen(1)
+	c.advance(time.Minute)
+	newer := c.now()
+
+	var event sync.WaitGroup
+	kv.overlap = func() {
+		if told, _ := b.seen(1); told != before {
+			t.Errorf("Made told of the spool: %+v, was %+v", told, before)
+		}
+
+		send := func() { _ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 685}, newer) }
+		if b.spoolMu.TryLock() {
+			// nothing keeps it out: it goes in between
+			b.spoolMu.Unlock()
+			send()
+
+			return
+		}
+
+		event.Go(send)
+	}
+
+	if err := b.Made(ctx, 1, read); err != nil {
+		t.Fatal(err)
+	}
+	event.Wait()
+
+	e := pending(t, b)
+	link, _ := b.Links.Get(ctx, 1)
+	if len(e) != 1 || *e[0].Body.Remaining != 685 || e[0].Body.At != spoolbook.Stamp(newer) || *link.Remaining != 685 {
+		t.Fatalf("queued %+v, noted %v", e, *link.Remaining)
+	}
+}
+
+// The same as a settle looks at the spool once more.
+func TestLastLookDoesNotGoOverANewerEvent(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 690}
+
+	var newer time.Time
+	m.onSpool = func() {
+		newer = c.now()
+		_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 685}, newer)
+		c.advance(time.Second)
+	}
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Outcome: Cancelled, Ended: c.now()})
+
+	e := pending(t, b)
+	link, _ := b.Links.Get(ctx, 1)
+	if len(e) != 1 || *e[0].Body.Remaining != 685 || e[0].Body.At != spoolbook.Stamp(newer) || *link.Remaining != 685 {
+		t.Fatalf("queued %+v, noted %v", e, *link.Remaining)
+	}
+}
+
+// Linked to another spoolbook spool: the next event goes there as of itself,
+// not as of when the amount was first seen, which that spool may be newer than.
+func TestAmountAfterARelinkHasItsEventsTime(t *testing.T) {
+	t.Parallel()
+
+	b, _, c, _ := setup(t)
+	ctx := context.Background()
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 700}, c.now())
+	_ = b.Links.Put(ctx, bridgekit.Link{OutsideSpool: 1, Spool: linkTo("other")})
+	c.advance(time.Hour)
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 700}, c.now())
+
+	e := pending(t, b)
+	if len(e) != 2 || e[1].Spool != linkTo("other") || e[1].Body.At != spoolbook.Stamp(c.now()) {
+		t.Fatalf("queued %+v", e)
+	}
+}
+
 func TestSettleIsQuickAndHoldsItsSpool(t *testing.T) {
 	t.Parallel()
 
@@ -672,7 +887,7 @@ func TestSettleIsQuickAndHoldsItsSpool(t *testing.T) {
 	}
 
 	// while it settles, the spool's amount left waits for the print
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, time.Time{})
 	if e := pending(t, b); len(e) != 0 {
 		t.Fatalf("queued %+v", e)
 	}
@@ -870,16 +1085,19 @@ func TestSettleRetryDoesNotBringBackAFinishedRecord(t *testing.T) {
 func TestSettleQueuesAnAmountHeldBack(t *testing.T) {
 	t.Parallel()
 
-	b, m, _, _ := setup(t)
+	b, m, c, _ := setup(t)
 	ctx := context.Background()
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
 	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
 	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 790}}
-	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished})
+	ended := c.now()
+	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+	c.advance(time.Minute)
 
 	// reported while it settled: held back
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 790})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 790}, time.Time{})
 	settles, _ := b.settles(ctx)
+	c.advance(time.Minute)
 
 	// then an unload took 5 g more before the worker's last read
 	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 785}
@@ -887,6 +1105,47 @@ func TestSettleQueuesAnAmountHeldBack(t *testing.T) {
 
 	e := pending(t, b)
 	if len(e) != 2 || e[0].Body.Print == nil || e[1].Body.Print != nil || *e[1].Body.Remaining != 785 {
+		t.Fatalf("queued %+v", e)
+	}
+
+	// Materials told of 790 a minute after the print, and of 785 not at all
+	if e[0].Body.Print.At != spoolbook.Stamp(ended) || e[0].Body.At != spoolbook.Stamp(ended.Add(time.Minute)) ||
+		e[1].Body.At != spoolbook.Stamp(c.now()) || !c.now().After(ended.Add(time.Minute)) {
+		t.Errorf("print at %s, at %s and %s, now %s", e[0].Body.Print.At, e[0].Body.At, e[1].Body.At, spoolbook.Stamp(c.now()))
+	}
+}
+
+// Down from before the print's end until hours after: Materials changed the
+// amount in between, which the event read late still dates.
+func TestSettleSendsWhenTheAmountLastChanged(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := context.Background()
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1"})
+	ended, changed := c.now().Add(time.Hour), c.now().Add(3*time.Hour)
+	c.advance(5 * time.Hour)
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 690}}
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 690}
+
+	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished, Ended: ended})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, changed)
+	// told again later, for something else about the spool
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 690}, changed.Add(time.Hour))
+
+	// and the other way around: read before its event got here
+	b.see(2, 300, c.now())
+	b.see(2, 300, changed)
+	if told, _ := b.seen(2); !told.changed.Equal(changed) {
+		t.Errorf("spool 2 changed at %v, want %v", told.changed, changed)
+	}
+
+	settles, _ := b.settles(ctx)
+	b.Settle(ctx, settles[0])
+
+	e := pending(t, b)
+	if len(e) != 1 || e[0].Body.At != spoolbook.Stamp(changed) || e[0].Body.Print.At != spoolbook.Stamp(ended) {
 		t.Fatalf("queued %+v", e)
 	}
 }
@@ -902,7 +1161,7 @@ func TestSettleAcceptsWhatMaterialsSaid(t *testing.T) {
 	_ = b.OnJobSettled(ctx, "p1", JobSettled{JobID: "j1", Outcome: Finished})
 
 	// Materials told of 780 after the settle: the first read agrees
-	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780})
+	_ = b.OnSpool(ctx, SpoolEvent{SpoolID: 1, Remaining: 780}, time.Time{})
 	settles, _ := b.settles(ctx)
 
 	start := c.now()
@@ -950,7 +1209,7 @@ func TestOnSpoolNudgesTwinsForAnUnlinkedSpool(t *testing.T) {
 	b.NewSpool = func() { nudged++ }
 
 	for _, ev := range []SpoolEvent{{SpoolID: 9, Remaining: 100}, {SpoolID: 1, Remaining: 700}, {SpoolID: 9, Deleted: true}} {
-		if err := b.OnSpool(context.Background(), ev); err != nil {
+		if err := b.OnSpool(context.Background(), ev, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}

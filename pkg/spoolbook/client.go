@@ -67,6 +67,8 @@ type Print struct {
 	Grams float64 `json:"grams"`
 	File  string  `json:"file,omitempty"`
 	Again bool    `json:"again,omitempty"`
+	// At is when it finished (Stamp), where that isn't Update.At.
+	At string `json:"at,omitempty"`
 }
 
 // Loaded says a spool went on a printer's tool: spoolbook sets the spool's
@@ -92,25 +94,39 @@ type Unloaded struct {
 // MaxPrinterLen is the longest printer id or name spoolbook takes.
 const MaxPrinterLen = 100
 
-// Stamp is a time as Loaded and Unloaded carry it: UTC, to the millisecond,
-// so two changes in one second keep their order.
+// Stamp is a time as Loaded, Unloaded, Print and Update carry it: UTC, to the
+// millisecond, so two changes in one second keep their order.
 func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // Update is the request body. With both fields, Remaining is the amount left
 // and Print is history only. Loaded and Unloaded go on their own.
 type Update struct {
-	Remaining *float64  `json:"remaining,omitempty"`
-	Print     *Print    `json:"print,omitempty"`
-	Loaded    *Loaded   `json:"loaded,omitempty"`
-	Unloaded  *Unloaded `json:"unloaded,omitempty"`
+	Remaining *float64 `json:"remaining,omitempty"`
+	Print     *Print   `json:"print,omitempty"`
+	// At is when Remaining was so (Stamp): spoolbook keeps an amount set or
+	// weighed since. Empty means as it arrives. A spoolbook from before the
+	// times ignores them.
+	At       string    `json:"at,omitempty"`
+	Loaded   *Loaded   `json:"loaded,omitempty"`
+	Unloaded *Unloaded `json:"unloaded,omitempty"`
 	// Finished true marks the spool used up now; false brings it back.
 	Finished *bool `json:"finished,omitempty"`
 }
 
 // Result is what a successful write answers.
 type Result struct {
-	Revision int  `json:"revision"`
-	Changed  bool `json:"changed"`
+	Revision int `json:"revision"`
+	// Changed is false when spoolbook saved nothing.
+	Changed bool `json:"changed"`
+	// Spool is the spool as it is now. Its amount isn't the one sent where it
+	// was set, or a print counted, after Update.At.
+	Spool struct {
+		Remaining *float64 `json:"remaining"`
+		// RemainingAt is when its amount was set, by spoolbook's clock where
+		// the update that set it had no time. Text, so that one in another
+		// form doesn't make the whole answer unreadable.
+		RemainingAt string `json:"remaining_at"`
+	} `json:"spool"`
 }
 
 // Class says what to do with a failed write.
@@ -298,7 +314,7 @@ func (c *Client) Send(ctx context.Context, spool Spool, update Update) (Result, 
 	}
 	defer res.Body.Close()
 
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, maxWriteAnswer))
 
 	if res.StatusCode == http.StatusOK {
 		var out Result
@@ -461,9 +477,16 @@ type CreateSpool struct {
 	Key       string       `json:"key"`
 	Target    CreateTarget `json:"target"`
 	Remaining *float64     `json:"remaining,omitempty"`
-	Tag       string       `json:"tag,omitempty"`
-	Location  string       `json:"location,omitempty"`
+	// At is when Remaining was so (Stamp), empty for as it arrives. A
+	// spoolbook from before the times ignores it.
+	At       string `json:"at,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Location string `json:"location,omitempty"`
 }
+
+// CreateInvalid is the code for a value spoolbook doesn't take, such as an At
+// ahead of its clock.
+const CreateInvalid = "invalid"
 
 // Created is what spoolbook did with one CreateSpool: its path, or why not.
 type Created struct {
@@ -482,8 +505,9 @@ type CreateResult struct {
 	Spools   []Created `json:"spools"`
 }
 
-// maxCreateAnswer bounds a create answer.
-const maxCreateAnswer = 1 << 20
+// maxWriteAnswer bounds the answer to a write. An update answers the whole
+// spool, every print it had with it.
+const maxWriteAnswer = 1 << 20
 
 // Create makes up to MaxCreate spools in one request
 // (POST /api/libraries/<library>/spools). A failure is an *Error, classed as
@@ -495,7 +519,7 @@ func (c *Client) Create(ctx context.Context, spools []CreateSpool) (CreateResult
 
 	var out CreateResult
 	err := c.do(ctx, http.MethodPost, c.base.JoinPath("api", "libraries", c.library, "spools"),
-		map[string]any{"spools": spools}, maxCreateAnswer, &out)
+		map[string]any{"spools": spools}, maxWriteAnswer, &out)
 
 	return out, err
 }

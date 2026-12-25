@@ -152,17 +152,25 @@ type Bridge struct {
 	settler  settler
 	settleMu sync.Mutex
 
+	// spoolMu is held from seeing an amount to noting it queued: an event, a
+	// settle's last look and Made would else queue an older one last.
+	spoolMu sync.Mutex
+
 	seenMu sync.Mutex
 	seenAt map[int64]seenWeight
 }
 
-// seenWeight is the last amount Materials reported for a spool, and when.
+// seenWeight is the last amount Materials reported for a spool.
 type seenWeight struct {
 	remaining float64
-	at        time.Time
+	// at is when this module last heard it, and changed the earliest Connect
+	// is known to have had it, which may be long before.
+	at      time.Time
+	changed time.Time
 }
 
-func (b *Bridge) see(spoolID int64, remaining float64) {
+// see keeps an amount Materials reported at at.
+func (b *Bridge) see(spoolID int64, remaining float64, at time.Time) {
 	b.seenMu.Lock()
 	defer b.seenMu.Unlock()
 
@@ -170,7 +178,11 @@ func (b *Bridge) see(spoolID int64, remaining float64) {
 		b.seenAt = map[int64]seenWeight{}
 	}
 
-	b.seenAt[spoolID] = seenWeight{remaining: remaining, at: b.Now()}
+	if was, ok := b.seenAt[spoolID]; ok && was.remaining == remaining && was.changed.Before(at) {
+		at = was.changed
+	}
+
+	b.seenAt[spoolID] = seenWeight{remaining: remaining, at: b.Now(), changed: at}
 }
 
 func (b *Bridge) seen(spoolID int64) (seenWeight, bool) {
@@ -212,15 +224,31 @@ func (b *Bridge) wake() {
 func round(g float64) float64 { return math.Round(g*10) / 10 }
 
 // OnSpool queues a linked spool's new amount left. A spool on a tool that is
-// printing waits for the print to settle, which sends the amount with it.
-func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
+// printing waits for the print to settle, which sends the amount with it. at
+// is when Connect saw the change, zero for now: an event read late, after this
+// module was down, still says when.
+func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent, at time.Time) error {
 	if ev.Deleted || ev.SpoolID <= 0 {
 		return nil
 	}
 
-	b.see(ev.SpoolID, round(max(ev.Remaining, 0)))
+	if at.IsZero() {
+		at = b.Now()
+	}
 
-	link, err := b.Links.Get(ctx, ev.SpoolID)
+	b.spoolMu.Lock()
+	defer b.spoolMu.Unlock()
+
+	remaining := round(max(ev.Remaining, 0))
+	b.see(ev.SpoolID, remaining, at)
+
+	return b.queue(ctx, ev.SpoolID, remaining, at)
+}
+
+// queue sends a linked spool's amount, as of at, unless it was the last one
+// queued or the spool is printing. Call it with spoolMu held.
+func (b *Bridge) queue(ctx context.Context, spoolID int64, remaining float64, at time.Time) error {
+	link, err := b.Links.Get(ctx, spoolID)
 	if errors.Is(err, bridgekit.ErrNotFound) {
 		if b.NewSpool != nil {
 			b.NewSpool()
@@ -233,22 +261,36 @@ func (b *Bridge) OnSpool(ctx context.Context, ev SpoolEvent) error {
 		return err
 	}
 
-	remaining := round(max(ev.Remaining, 0))
 	if link.Remaining != nil && *link.Remaining == remaining {
 		return nil
 	}
 
-	if b.printing(ctx, ev.SpoolID) {
+	if b.printing(ctx, spoolID) {
 		return nil
 	}
 
-	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, RemainingDelay); err != nil {
+	if err := b.Outbox.Remaining(ctx, link.Spool, remaining, at, RemainingDelay); err != nil {
 		return err
 	}
 
 	b.wake()
 
 	return b.Links.Noted(ctx, link.OutsideSpool, link.Spool, remaining)
+}
+
+// Made runs once a Materials spool was linked to the spoolbook spool made for
+// it, with an amount as of at, zero for not known. What Materials told of since
+// had no link to go to: it goes now.
+func (b *Bridge) Made(ctx context.Context, spoolID int64, at time.Time) error {
+	b.spoolMu.Lock()
+	defer b.spoolMu.Unlock()
+
+	told, ok := b.seen(spoolID)
+	if !ok || !told.changed.After(at) {
+		return nil
+	}
+
+	return b.queue(ctx, spoolID, told.remaining, told.changed)
 }
 
 // jobs returns the prints in progress, removing any kept past JobExpiry.

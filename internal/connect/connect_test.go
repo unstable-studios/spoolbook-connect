@@ -49,8 +49,8 @@ func (r *recorder) Resync(context.Context) error {
 	return errors.New("materials down")
 }
 
-func (r *recorder) OnSpool(_ context.Context, ev bridge.SpoolEvent) error {
-	r.calls = append(r.calls, call{"", "spool", ev})
+func (r *recorder) OnSpool(_ context.Context, ev bridge.SpoolEvent, at time.Time) error {
+	r.calls = append(r.calls, call{at.UTC().Format(time.RFC3339), "spool", ev})
 	return r.fail
 }
 
@@ -93,7 +93,8 @@ func TestDispatcherRoutesEachType(t *testing.T) {
 
 	w := busapi.Window{Cursor: "c1", Events: []json.RawMessage{
 		envelope(t, "1", event.TypeDeviceJobStarted, "device:p1", event.JobStarted{JobID: "j1", DisplayName: "Benchy"}),
-		envelope(t, "2", TypeMaterialsSpool, "sink:materials", map[string]any{"spool_id": 4, "remaining_weight_g": 812.5}),
+		timed(t, envelope(t, "2", TypeMaterialsSpool, "sink:materials", map[string]any{"spool_id": 4, "remaining_weight_g": 812.5}),
+			time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)),
 		envelope(t, "3", event.TypeDeviceJobSettled, "device:p1", event.JobSettled{JobID: "j1", Outcome: event.JobFinished}),
 		envelope(t, "4", TypeMaterialsTool, "sink:materials", map[string]any{}),
 		envelope(t, "5", event.TypeDeviceJobStarted, "dashboard:everyone", event.JobStarted{JobID: "j2"}),
@@ -115,7 +116,7 @@ func TestDispatcherRoutesEachType(t *testing.T) {
 		t.Errorf("started = %+v", c)
 	}
 
-	if c := rec.calls[1]; c.kind != "spool" || c.any.(bridge.SpoolEvent).SpoolID != 4 || c.any.(bridge.SpoolEvent).Remaining != 812.5 {
+	if c := rec.calls[1]; c.kind != "spool" || c.device != "2026-12-06T20:00:00Z" || c.any.(bridge.SpoolEvent).SpoolID != 4 || c.any.(bridge.SpoolEvent).Remaining != 812.5 {
 		t.Errorf("spool = %+v", c)
 	}
 
@@ -668,7 +669,7 @@ func TestStatusShowsAPause(t *testing.T) {
 
 	rt, h := newRoutes()
 	ctx := context.Background()
-	_ = rt.Outbox.Remaining(ctx, spoolbook.Spool{Brand: "v", Filament: "f", Spool: "s"}, 1, 0)
+	_ = rt.Outbox.Remaining(ctx, spoolbook.Spool{Brand: "v", Filament: "f", Spool: "s"}, 1, time.Time{}, 0)
 	_, _ = rt.Outbox.Flush(ctx, refuser{})
 
 	var st Status

@@ -427,6 +427,9 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 		return
 	}
 
+	// the last look at the amounts is as of then
+	var at time.Time
+
 	for ctx.Err() == nil {
 		err := b.settle(ctx, s)
 		if err == nil {
@@ -441,6 +444,9 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 		if b.Now().Sub(s.Queued) >= GiveUpAfter {
 			b.Log.Error("could not read Materials for a day; print not recorded",
 				"printer", s.Job.DeviceID, "job", s.Job.JobID, "error", err)
+
+			// no telling what the day changed: as the print left them
+			at = s.Ended
 
 			break
 		}
@@ -473,7 +479,7 @@ func (b *Bridge) Settle(ctx context.Context, s Settle) {
 	}
 	b.settleMu.Unlock()
 
-	b.recheck(ctx, s.Job)
+	b.recheck(ctx, s.Job, at)
 	b.wake()
 }
 
@@ -484,26 +490,59 @@ func (b *Bridge) settleKept(ctx context.Context, key string) bool {
 }
 
 // recheck reads each linked spool of a settled print once more: an amount
-// left reported while it settled was held back, and goes now if it moved.
-func (b *Bridge) recheck(ctx context.Context, job Job) {
+// left reported while it settled was held back, and goes now if it moved, as
+// of when it was reported, else at. at is zero, for now, unless the settle
+// gave up: nothing was queued then, so with Materials still down the last
+// amount it told of goes.
+func (b *Bridge) recheck(ctx context.Context, job Job, at time.Time) {
 	for _, t := range job.Tools {
 		if _, err := b.Links.Get(ctx, t.SpoolID); err != nil {
 			continue
 		}
 
-		spool, err := b.Materials.Spool(ctx, t.SpoolID)
-		if err != nil {
-			if !errors.Is(err, bridgekit.ErrNotFound) {
-				b.Log.Warn("could not read a spool after its print", "spool", t.SpoolID, "error", err)
-			}
-
-			continue
-		}
-
-		if err := b.OnSpool(ctx, SpoolEvent{SpoolID: spool.ID, Remaining: spool.Remaining}); err != nil {
+		if err := b.recheckSpool(ctx, t.SpoolID, at); err != nil {
 			b.Log.Warn("could not queue a spool's amount after its print", "spool", t.SpoolID, "error", err)
 		}
 	}
+}
+
+func (b *Bridge) recheckSpool(ctx context.Context, spoolID int64, at time.Time) error {
+	before, ok := b.seen(spoolID)
+
+	spool, err := b.Materials.Spool(ctx, spoolID)
+	if errors.Is(err, bridgekit.ErrNotFound) {
+		return nil
+	}
+
+	remaining := round(max(spool.Remaining, 0))
+	if err != nil {
+		b.Log.Warn("could not read a spool after its print", "spool", spoolID, "error", err)
+
+		if at.IsZero() || !ok {
+			return nil
+		}
+
+		remaining = before.remaining
+	}
+
+	b.spoolMu.Lock()
+	defer b.spoolMu.Unlock()
+
+	// an event since then may be newer than this read, and went itself
+	told, ok := b.seen(spoolID)
+	if told != before {
+		return nil
+	}
+
+	if ok && told.remaining == remaining {
+		at = told.changed
+	}
+
+	if at.IsZero() {
+		at = b.Now()
+	}
+
+	return b.queue(ctx, spoolID, remaining, at)
 }
 
 // linkedTools are the print's tools whose spools are linked.
@@ -569,6 +608,14 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 	record := s.Outcome == Finished || s.Outcome == Failed
 
 	for _, q := range out {
+		// as the print left it, not as of this read: that can be a day later,
+		// with the spool weighed in between. Unless Materials told of this
+		// amount since the print.
+		at := s.Ended
+		if seen, ok := b.seen(q.link.OutsideSpool); ok && seen.remaining == q.remaining && seen.changed.After(at) {
+			at = seen.changed
+		}
+
 		if record {
 			p := spoolbook.Print{
 				Print: bridgekit.PrintID(s.Job.DeviceID, s.Job.JobID, s.Job.JobStarted, q.tool),
@@ -577,11 +624,11 @@ func (b *Bridge) settle(ctx context.Context, s Settle) error {
 				Grams: q.grams,
 				File:  s.File,
 			}
-			if err := b.Outbox.Print(ctx, q.link.Spool, q.remaining, p); err != nil {
+			if err := b.Outbox.Print(ctx, q.link.Spool, q.remaining, at, p, s.Ended); err != nil {
 				return err
 			}
 		} else if q.link.Remaining == nil || *q.link.Remaining != q.remaining {
-			if err := b.Outbox.Remaining(ctx, q.link.Spool, q.remaining, 0); err != nil {
+			if err := b.Outbox.Remaining(ctx, q.link.Spool, q.remaining, at, 0); err != nil {
 				return err
 			}
 		}
