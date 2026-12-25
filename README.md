@@ -86,6 +86,15 @@ Once a print is settled, each linked spool is read once more, and an amount
 left that was held back while it settled goes out. If Materials doesn't answer
 that read, it is tried again for up to 24 hours, also after a restart.
 
+A print's start needs Materials too, for the weights it starts with. While
+Materials doesn't answer, the start is tried again for 10 minutes after the
+print started, and for at least 2 minutes. If Materials or Connect refuses
+the read, that is 30 seconds. Then the print is skipped, and the log names
+the printer and the print: its grams aren't recorded, only the spool's
+amount left. Later events wait behind it, so a print that starts meanwhile
+can be some grams short. It isn't longer because Connect keeps only each
+printer's last 32 events (or 32 KB) for the module to catch up on.
+
 A settle stuck in that backoff reads the weights only once Materials
 answers. If the printer has started another print by then, the grams can
 include some of that print's filament. The amount left is still Materials' own.

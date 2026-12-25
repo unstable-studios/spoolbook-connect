@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -30,6 +31,10 @@ const pageLimit = 100
 // maxPages bounds a walk through a paged list (2000 spools is Materials' own
 // default limit).
 const maxPages = 30
+
+// errRefused is Connect or Materials answering a read with a no, which asking
+// again won't change soon.
+var errRefused = errors.New("refused")
 
 // Caller makes one routes.call (routesapi.Client).
 type Caller interface {
@@ -61,11 +66,23 @@ func (m Materials) get(ctx context.Context, path string, query url.Values, into 
 		Headers: map[string][]string{"Accept": {"application/json"}},
 	})
 	if err != nil {
+		// not ErrCallUnavailable, which is Materials down or starting
+		for _, no := range []error{routesapi.ErrCallNotDeclared, routesapi.ErrCallDenied, routesapi.ErrCallInvalid} {
+			if errors.Is(err, no) {
+				return fmt.Errorf("materials %s: %w: %w", path, errRefused, err)
+			}
+		}
+
 		return fmt.Errorf("materials %s: %w", path, err)
 	}
 
 	if res.Status != 0 && (res.Status < 200 || res.Status > 299) {
-		return fmt.Errorf("materials %s answered %d: %.200s", path, res.Status, res.Body)
+		err := fmt.Errorf("materials %s answered %d: %.200s", path, res.Status, res.Body)
+		if res.Status >= 400 && res.Status < 500 && res.Status != http.StatusRequestTimeout && res.Status != http.StatusTooManyRequests {
+			return fmt.Errorf("%w: %w", errRefused, err)
+		}
+
+		return err
 	}
 
 	if err := json.Unmarshal(res.Body, into); err != nil {

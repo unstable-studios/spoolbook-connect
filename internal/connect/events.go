@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -32,8 +33,22 @@ type Handler interface {
 
 const cursorKey = "cursor"
 
-// MaxAttempts is how often one event is handled again before it is skipped.
-const MaxAttempts = 5
+// An event that fails is tried again until RetryFor after it happened, but for
+// RetryAtLeast in any case, as after a restart it can be old already. Then it
+// is skipped. Everything behind it waits: other printers' starts, whose
+// weights are read late then, and so short. What waits comes from Connect,
+// which replays only the last 32 events, or 32 KB, of each printer and of
+// Materials (internal/transport/stream/hub.go, v0.1.0-beta.3): a much longer
+// wait would lose prints of its own. A Materials that crashed is back well
+// before that, as Connect starts it again after 1 s, doubled each time.
+//
+// One that was answered, with a no, is tried for RefusedFor only: that isn't
+// about to change.
+const (
+	RetryFor     = 10 * time.Minute
+	RetryAtLeast = 2 * time.Minute
+	RefusedFor   = 30 * time.Second
+)
 
 // Dispatcher hands each window's events to the bridge and keeps the cursor,
 // so a restart resumes where it stopped.
@@ -42,7 +57,49 @@ type Dispatcher struct {
 	KV      bridgekit.KV
 	Log     *slog.Logger
 
-	attempts map[string]int
+	// failing is when each event now failing first did
+	failing map[string]time.Time
+}
+
+// giveUpAt is when an event that failed with err is skipped.
+func (d *Dispatcher) giveUpAt(key string, happened time.Time, err error) time.Time {
+	first, ok := d.failing[key]
+	if !ok {
+		first = time.Now()
+		d.failing[key] = first
+	}
+
+	if errors.Is(err, errRefused) {
+		return first.Add(RefusedFor)
+	}
+
+	least := first.Add(RetryAtLeast)
+	if happened.IsZero() || happened.After(first) {
+		happened = first
+	}
+
+	if at := happened.Add(RetryFor); at.After(least) {
+		return at
+	}
+
+	return least
+}
+
+// skipped is what the log says of an event given up on, with its print, if it
+// is of one: that print isn't recorded.
+func skipped(env event.Envelope) []any {
+	about := []any{"type", env.Type, "id", env.ID, "of", env.Subject}
+
+	var job struct {
+		ID   string `json:"job_id"`
+		Name string `json:"display_name"`
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(env.Data, &job) == nil && job.ID != "" {
+		about = append(about, "job", job.ID, "print", cmp.Or(job.Name, job.Path))
+	}
+
+	return about
 }
 
 // Cursor is where the last subscription stopped, empty for none. An error
@@ -59,10 +116,10 @@ func (d *Dispatcher) Cursor(ctx context.Context) (string, error) {
 
 // Window handles one window. An error ends the subscription without moving
 // the cursor, so the window is read again; an event that keeps failing is
-// skipped after MaxAttempts.
+// skipped in the end (RetryFor).
 func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
-	if d.attempts == nil {
-		d.attempts = map[string]int{}
+	if d.failing == nil {
+		d.failing = map[string]time.Time{}
 	}
 
 	if w.Resync {
@@ -84,15 +141,15 @@ func (d *Dispatcher) Window(ctx context.Context, w busapi.Window) error {
 		}
 
 		if err := d.handle(ctx, env); err != nil {
-			d.attempts[key]++
-			if d.attempts[key] < MaxAttempts {
+			// the module stopping says nothing of the event
+			if ctx.Err() != nil || time.Now().Before(d.giveUpAt(key, env.Time, err)) {
 				return fmt.Errorf("%s %s: %w", env.Type, env.ID, err)
 			}
 
-			d.Log.Error("an event kept failing; skipped", "type", env.Type, "id", env.ID, "error", err)
+			d.Log.Error("an event kept failing; skipped", append(skipped(env), "error", err)...)
 		}
 
-		delete(d.attempts, key)
+		delete(d.failing, key)
 	}
 
 	// after the window's events, which are older: the tools are read again,

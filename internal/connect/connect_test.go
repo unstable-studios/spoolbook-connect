@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
@@ -153,32 +154,117 @@ func timed(t *testing.T, raw json.RawMessage, at time.Time) json.RawMessage {
 	return out
 }
 
+// An event is tried again by the time that passed, not by how often: Connect
+// answers at once while Materials is down.
 func TestDispatcherRetriesThenSkips(t *testing.T) {
 	t.Parallel()
 
-	rec := &recorder{fail: errors.New("materials down")}
-	d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: quiet}
-	w := busapi.Window{Cursor: "c2", Events: []json.RawMessage{
-		envelope(t, "1", TypeMaterialsSpool, "sink:materials", map[string]any{"spool_id": 4}),
-	}}
+	down := errors.New("materials down")
+	for name, tc := range map[string]struct {
+		age   time.Duration
+		err   error
+		tried time.Duration
+	}{
+		"just happened":         {0, down, RetryFor},
+		"4 minutes ago":         {4 * time.Minute, down, RetryFor - 4*time.Minute},
+		"from before a restart": {3 * time.Hour, down, RetryAtLeast},
+		"a clock ahead":         {-time.Hour, down, RetryFor},
+		"no time":               {0, down, RetryFor},
+		"refused":               {0, fmt.Errorf("materials: %w", errRefused), RefusedFor},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var logged strings.Builder
+				rec := &recorder{fail: tc.err}
+				d := &Dispatcher{Handler: rec, KV: bridgekit.NewMemKV(), Log: slog.New(slog.NewTextHandler(&logged, nil))}
+				start := time.Now()
+				w := busapi.Window{Cursor: "c2", Events: []json.RawMessage{
+					timed(t, envelope(t, "1", event.TypeDeviceJobStarted, "device:p1", event.JobStarted{JobID: "j1", DisplayName: "Benchy"}), start.Add(-tc.age)),
+				}}
+				if name == "no time" {
+					w.Events[0] = timed(t, w.Events[0], time.Time{})
+				}
 
-	for i := 1; i < MaxAttempts; i++ {
-		if err := d.Window(context.Background(), w); err == nil {
-			t.Fatalf("attempt %d: no error", i)
+				for d.Window(t.Context(), w) != nil {
+					if cursor(d) != "" {
+						t.Fatal("cursor moved past a failed window")
+					}
+
+					time.Sleep(time.Second)
+				}
+
+				if tried := time.Since(start); tried != tc.tried {
+					t.Errorf("tried for %v", tried)
+				}
+
+				if cursor(d) != "c2" {
+					t.Error("cursor not kept after skipping")
+				}
+
+				for _, want := range []string{"device:p1", "j1", "Benchy"} {
+					if !strings.Contains(logged.String(), want) {
+						t.Errorf("%q isn't in the log: %s", want, logged.String())
+					}
+				}
+			})
+		})
+	}
+}
+
+// The module stops while an old event fails: it isn't given up on for that.
+func TestDispatcherKeepsAnEventWhenStopped(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		d := &Dispatcher{Handler: &recorder{fail: context.Canceled}, KV: bridgekit.NewMemKV(), Log: quiet}
+		w := busapi.Window{Cursor: "c2", Events: []json.RawMessage{
+			envelope(t, "1", event.TypeDeviceJobStarted, "device:p1", event.JobStarted{JobID: "j1"}),
+		}}
+
+		_ = d.Window(t.Context(), w)
+		time.Sleep(2 * RetryFor)
+
+		ctx, stop := context.WithCancel(t.Context())
+		stop()
+		if err := d.Window(ctx, w); err == nil || cursor(d) != "" {
+			t.Errorf("skipped: %v, cursor %q", err, cursor(d))
 		}
+	})
+}
 
-		if cursor(d) != "" {
-			t.Fatal("cursor moved past a failed window")
-		}
-	}
+// Down is worth another try, a no isn't.
+func TestMaterialsRefusals(t *testing.T) {
+	t.Parallel()
 
-	if err := d.Window(context.Background(), w); err != nil {
-		t.Fatalf("not skipped after %d attempts: %v", MaxAttempts, err)
-	}
+	for name, tc := range map[string]struct {
+		caller  Caller
+		refused bool
+	}{
+		"not running":        {callError{routesapi.ErrCallUnavailable}, false},
+		"not declared":       {callError{routesapi.ErrCallNotDeclared}, true},
+		"denied":             {callError{routesapi.ErrCallDenied}, true},
+		"invalid":            {callError{routesapi.ErrCallInvalid}, true},
+		"answers 403":        {&fakeCaller{status: 403}, true},
+		"answers 408":        {&fakeCaller{status: 408}, false},
+		"answers 429":        {&fakeCaller{status: 429}, false},
+		"answers 500":        {&fakeCaller{status: 500}, false},
+		"connection is lost": {callError{io.EOF}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	if cursor(d) != "c2" {
-		t.Error("cursor not kept after skipping")
+			if _, err := (Materials{Caller: tc.caller}).Tools(t.Context(), "p1"); err == nil || errors.Is(err, errRefused) != tc.refused {
+				t.Errorf("%v", err)
+			}
+		})
 	}
+}
+
+// callError fails every call.
+type callError struct{ err error }
+
+func (c callError) Call(context.Context, routesapi.CallParams) (routesapi.Response, error) {
+	return routesapi.Response{}, fmt.Errorf("routes.call: %w", c.err)
 }
 
 // fakeCaller answers Materials' routes from fixed pages.
