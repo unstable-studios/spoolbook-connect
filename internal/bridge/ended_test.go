@@ -238,6 +238,28 @@ func TestStartHandledAfterTheEnd(t *testing.T) {
 	}
 }
 
+// The clock was set back during a print, to before its start. The start was
+// handled in time, so its grams count.
+func TestClockSetBackDuringAPrint(t *testing.T) {
+	t.Parallel()
+
+	b, m, c, _ := setup(t)
+	ctx := t.Context()
+	started, ended := c.now(), c.now().Add(-time.Hour)
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 800}}
+	c.advance(time.Second)
+	_ = b.OnJobStarted(ctx, "p1", JobStarted{JobID: "j1", Started: started})
+
+	c.advance(-time.Hour)
+	m.tools["p1"] = []Tool{{ToolID: "0", SpoolID: id(1), Remaining: 790}}
+	m.spools[1] = MaterialsSpool{ID: 1, Remaining: 790}
+	_ = settled(b, ctx, "p1", JobSettled{JobID: "j1", Started: started, Ended: ended, Outcome: Finished})
+
+	if e := pending(t, b); len(e) != 1 || e[0].Body.Print == nil || e[0].Body.Print.Grams != 10 {
+		t.Errorf("queued %+v", e)
+	}
+}
+
 // One link that doesn't parse doesn't hold up the other spool of its print.
 func TestBrokenLinkIsNone(t *testing.T) {
 	t.Parallel()

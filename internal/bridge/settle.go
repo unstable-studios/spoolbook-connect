@@ -447,7 +447,8 @@ func (b *Bridge) OnJobSettled(ctx context.Context, deviceID string, ev JobSettle
 	}
 
 	s := Settle{Job: job, Outcome: ev.Outcome, File: file, Ended: ended, Queued: b.Now()}
-	if job.Started.After(ended) {
+	// not a print that ended before it started: the clock was set back meanwhile
+	if job.Started.After(ended) && !job.JobStarted.After(ended) {
 		b.Log.Warn("a print's start was handled after its end, so its grams aren't known; not recorded",
 			"printer", deviceID, "job", ev.JobID, "file", file, "late", job.Started.Sub(ended).String())
 
