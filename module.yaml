@@ -1,6 +1,6 @@
 name: spoolbook
 kind: sink
-version: 0.3.8
+version: 0.3.9
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 title: Spoolbook
 summary: >-
