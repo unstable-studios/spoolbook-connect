@@ -3,6 +3,6 @@ module github.com/unstable-studios/spoolbook-connect
 go 1.27.5
 
 require (
-	github.com/prusa3d/prusa-connect/sdk v0.1.0-beta.2
+	github.com/prusa3d/prusa-connect/sdk v0.1.0-beta.4
 	gopkg.in/yaml.v3 v3.0.1
 )
